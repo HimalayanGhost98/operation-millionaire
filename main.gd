@@ -12,6 +12,9 @@ var room: Node3D
 var room_obstacles: Array[Rect2] = []
 var shop_customer: Node3D
 var customer_wait := 0.0
+var shop_employee: Node3D
+var display_items: Array[Node3D] = []
+var customer_ready := false
 var city_names := ["Virginia Beach", "Kathmandu", "Manila"]
 var city_coords := [Vector2(36.852,-75.977),Vector2(27.7172,85.324),Vector2(14.5995,120.9842)]
 var branches := [false,false,false]
@@ -364,11 +367,21 @@ func _process(dt: float) -> void:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
 		customer_wait = maxf(0.0,customer_wait-dt)
-		shop_customer.visible = customer_wait <= 0.0
+		var destination := Vector3(5.7,0,0.7) if customer_wait<=0.0 else Vector3(0,0,0)
+		var delta := destination-shop_customer.position
+		var moving := delta.length()>0.12
+		if moving:
+			shop_customer.position = shop_customer.position.move_toward(destination,dt*1.8)
+			shop_customer.rotation.y = atan2(-delta.x,-delta.z)
+		animate_person(shop_customer,moving,clock*9)
+		customer_ready = customer_wait<=0.0 and not moving
+		shop_employee.visible = staff
+		for j in range(display_items.size()):
+			display_items[j].visible = j<stock
 		var at_exit := player.position.distance_to(Vector3(0,0,4.6)) < 1.4
 		var at_counter := player.position.distance_to(Vector3(4,0,1.8)) < 1.8
-		action.text = "Exit boutique" if at_exit else ("Serve customer" if customer_wait<=0.0 else "Customer arriving...")
-		action.disabled = not at_exit and (not at_counter or customer_wait>0.0)
+		action.text = "Exit boutique" if at_exit else ("Serve customer" if customer_ready else "Customer browsing...")
+		action.disabled = not at_exit and (not at_counter or not customer_ready)
 		return
 	var idx := nearest()
 	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
@@ -379,9 +392,10 @@ func interact() -> void:
 		if player.position.distance_to(Vector3(0,0,4.6)) < 1.4:
 			menu_action(5)
 			return
-		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or customer_wait>0.0: return
+		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or not customer_ready: return
 		if stock > 0:
 			customer_wait = 5.0
+			customer_ready = false
 			stock -= 1
 			cash += price
 			total_sales += 1
@@ -463,7 +477,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.4.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.5  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -945,8 +959,11 @@ func build_shop_details() -> void:
 		cube(Vector3(x,2.08,-2),Vector3(2.2,0.08,0.08),Color("424b52"),room)
 		for j in range(5):
 			var px := float(x)-0.8+j*0.4
-			cube(Vector3(px,1.75,-2),Vector3(0.30,0.46,0.09),colors[j%4],room)
-			cube(Vector3(px,1.84,-2),Vector3(0.39,0.16,0.10),colors[j%4],room)
+			var item := Node3D.new()
+			room.add_child(item)
+			display_items.append(item)
+			cube(Vector3(px,1.75,-2),Vector3(0.30,0.46,0.09),colors[j%4],item)
+			cube(Vector3(px,1.84,-2),Vector3(0.39,0.16,0.10),colors[j%4],item)
 	for x in [-6.8,6.8]:
 		cube(Vector3(x,1.5,0),Vector3(0.2,3,12),Color("e5d8bf"),room)
 		cube(Vector3(x*0.95,0.55,-4),Vector3(0.5,1.1,2.5),Color("91694d"),room)
@@ -960,4 +977,11 @@ func build_shop_details() -> void:
 	shop_customer = Node3D.new()
 	room.add_child(shop_customer)
 	person(shop_customer,Color("b78c71"))
-	shop_customer.position = Vector3(5.7,0,0.7)
+	shop_customer.position = Vector3(0,0,0)
+	shop_employee = Node3D.new()
+	room.add_child(shop_employee)
+	person(shop_employee,Color("253449"))
+	shop_employee.position = Vector3(4,0,4.1)
+	shop_employee.hide()
+	for i in range(6):
+		cube(Vector3(-5.5+i*2.2,0.015,0),Vector3(0.025,0.02,10),Color("b8b0a0"),room)
