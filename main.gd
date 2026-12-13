@@ -46,26 +46,34 @@ var yaw := 0.0
 var zoom := 1.0
 var sun_light: DirectionalLight3D
 var sky: Environment
-var extra_sites := [Vector3(-20,0,-36),Vector3(18,0,36),Vector3(8,0,12),Vector3(8,0,-12),Vector3(8,0,-120),Vector3(15,0,140.875),Vector3(15,0,116.875),Vector3(15,0,105.925),Vector3(15,0,93.325),Vector3(-7,0,81.25),Vector3(15,0,45.175),Vector3(15,0,20.875),Vector3(15,0,-38.075),Vector3(15,0,-51.125),Vector3(-7,0,-98.75),Vector3(-7,0,-99.5),Vector3(-7,0,-110),Vector3(15,0,-110.075),Vector3(15,0,-122.525),Vector3(15,0,-134.375),Vector3(15,0,-170.075)]
+var extra_sites := [Vector3(-20,0,-36),Vector3(18,0,36),Vector3(8,0,12),Vector3(8,0,-12),Vector3(8,0,-120),Vector3(15,0,140.875),Vector3(15,0,116.875),Vector3(15,0,105.925),Vector3(15,0,93.325),Vector3(-7,0,81.25),Vector3(15,0,45.175),Vector3(15,0,20.875),Vector3(15,0,-38.075),Vector3(15,0,-51.125),Vector3(-7,0,-98.75),Vector3(-7,0,-104.5),Vector3(-7,0,-110),Vector3(15,0,-110.075),Vector3(15,0,-122.525),Vector3(15,0,-134.375),Vector3(15,0,-170.075)]
 var extra_names := ["Logistics depot","Beach kiosk","It\u0027s a Shore Thing 1511","Aradhaya 1702","T-Shirt Factory 2610","Waterman's Surfside Grille 415","Mahi's 615","Chix on the Beach 701","Barclay Towers 809","Il Giardino 910","Four Points by Sheraton 1211","Ocean Eddie's 1415","Fairfield Inn 1901","Coastal Hotel & Suites 2015","Dough Boy's Pizza 2410","Kilwins 2420","Sunsations 2500","Courtyard Marriott 2501","Holiday Inn Express 2607","Hyatt House 2705","Hilton Oceanfront 3001"]
 var goal_label: Label
 var portfolio_dialog: AcceptDialog
 var walkers: Array[Node3D] = []
 var cars: Array[Node3D] = []
 var clock := 0.0
+var materials: Dictionary = {}
+var boxes: Dictionary = {}
+var obstacles: Array[Rect2] = []
+var map_elapsed := 0.0
 var surf: Array[MeshInstance3D] = []
 var sites := [Vector3(8,0,0),Vector3(-8,0,12),Vector3(-20,0,-12),Vector3(-20,0,24)]
 var names := ["T-Shirt Factory 1602", "Your boutique", "Wholesale market", "Apartment"]
 var colors := [Color("e8a66b"),Color("55b9a3"),Color("e3c66f"),Color("829dc7")]
 func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = size
-	m.mesh = b
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.88
-	m.material_override = mat
+	if not boxes.has(size):
+		var b := BoxMesh.new()
+		b.size = size
+		boxes[size] = b
+	m.mesh = boxes[size]
+	if not materials.has(color):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.roughness = 0.88
+		materials[color] = mat
+	m.material_override = materials[color]
 	if parent == null: parent = world if is_instance_valid(world) else self
 	parent.add_child(m)
 	m.position = pos
@@ -95,6 +103,7 @@ func _ready() -> void:
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 35.0
 	sun.light_energy = 0.62
 	sun_light = sun
 	world = Node3D.new()
@@ -139,6 +148,7 @@ func _ready() -> void:
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	camera.fov = 62
+	camera.far = 110.0
 	camera.position = player.position + Vector3(0,4,7)
 	camera.current = true
 	load_game()
@@ -191,8 +201,8 @@ func make_ui() -> void:
 	var hud_bg := ColorRect.new()
 	root.add_child(hud_bg)
 	hud_bg.position = Vector2(8,5)
-	hud_bg.size = Vector2(735,112)
-	hud_bg.color = Color(0.04,0.09,0.14,0.78)
+	hud_bg.size = Vector2(710,98)
+	hud_bg.color = Color(0.04,0.09,0.14,0.58)
 	hud_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud = Label.new()
 	root.add_child(hud)
@@ -203,7 +213,7 @@ func make_ui() -> void:
 	hud.add_theme_constant_override("outline_size",4)
 	notice = Label.new()
 	root.add_child(notice)
-	notice.position = Vector2(16,43)
+	notice.position = Vector2(16,34)
 	notice.add_theme_color_override("font_color",Color.WHITE)
 	notice.add_theme_constant_override("outline_size",6)
 	joystick = Control.new()
@@ -230,14 +240,14 @@ func make_ui() -> void:
 	knob.add_theme_stylebox_override("panel",ks)
 	panel = VBoxContainer.new()
 	root.add_child(panel)
-	panel.position = Vector2(770,270)
+	panel.position = Vector2(782,320)
 	action = add_button("Interact",interact)
 	add_button("End day",func(): end_day())
 	add_button("Business menu",open_menu)
 	add_button("Save",func(): save_game(); notice.text = "Saved on device")
 	status_line = Label.new()
 	root.add_child(status_line)
-	status_line.position = Vector2(16,72)
+	status_line.position = Vector2(16,57)
 	status_line.add_theme_color_override("font_color",Color.WHITE)
 	status_line.add_theme_constant_override("outline_size",6)
 	map_view = Control.new()
@@ -256,7 +266,7 @@ func make_ui() -> void:
 		b.pressed.connect(camera_command.bind(i))
 	goal_label = Label.new()
 	root.add_child(goal_label)
-	goal_label.position = Vector2(16,94)
+	goal_label.position = Vector2(16,79)
 	goal_label.add_theme_font_size_override("font_size",14)
 	goal_label.add_theme_color_override("font_color",Color("f4d17e"))
 	portfolio_dialog = AcceptDialog.new()
@@ -270,7 +280,7 @@ func make_ui() -> void:
 func add_button(t: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = t
-	b.custom_minimum_size = Vector2(174,46)
+	b.custom_minimum_size = Vector2(166,42)
 	panel.add_child(b)
 	b.pressed.connect(cb)
 	return b
@@ -297,18 +307,22 @@ func _process(dt: float) -> void:
 	var next := player.position + move.limit_length(1)*dt*5
 	next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
-	var blocked := false
-	for p in sites + extra_sites:
-		if not interior and absf(next.x-p.x)<2.9 and absf(next.z-p.z)<2.2:
-			blocked = true
-	if not blocked:
+	if interior:
 		player.position = next
+	else:
+		if not blocked_at(Vector2(next.x,player.position.z)):
+			player.position.x = next.x
+		if not blocked_at(Vector2(player.position.x,next.z)):
+			player.position.z = next.z
 	if v.length() > 0.1:
 		player.rotation.y = atan2(-move.x,-move.z)
 	animate_person(player,v.length()>0.1,clock*11.0)
 	camera.position = camera.position.lerp(player.position + Vector3(0,4.8,8).rotated(Vector3.UP,yaw)*zoom, minf(dt*8,1.0))
 	camera.look_at(player.position + Vector3(0,0.8,0))
-	map_view.queue_redraw()
+	map_elapsed += dt
+	if map_elapsed >= 0.12:
+		map_elapsed = 0.0
+		map_view.queue_redraw()
 	for i in range(walkers.size()):
 		walkers[i].position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*(0.8+i*0.03)+i*36,372)-192)
 	for i in range(walkers.size()):
@@ -415,7 +429,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V6.4  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V6.5  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -567,7 +581,7 @@ func camera_command(i: int) -> void:
 func draw_map() -> void:
 	map_view.draw_rect(Rect2(0,0,150,150),Color("20343e"))
 	map_view.draw_rect(Rect2(112,4,34,142),Color("438ba7"))
-	for x in [24,68]:
+	for x in [51,72]:
 		map_view.draw_rect(Rect2(x,4,7,142),Color("77838c"))
 	for i in range(32):
 		map_view.draw_line(Vector2(5,5+i*4.5),Vector2(108,5+i*4.5),Color("77838c"),1)
@@ -623,6 +637,7 @@ func build_oceanfront() -> void:
 			for site in sites+extra_sites:
 				if p.distance_to(site)<8.0: skip = true
 			if skip: continue
+			obstacles.append(Rect2(p.x-2.8,p.z-3.8,5.6,7.6))
 			var h := float(3+(i*7+int(x+25))%9)
 			if x==15: h += 5
 			cube(p+Vector3(0,h/2,0),Vector3(5,h,7),colors[i%4].lerp(Color("ddd5c8"),0.65))
@@ -636,6 +651,7 @@ func build_oceanfront() -> void:
 	var all_names := names+extra_names
 	for i in range(all_sites.size()):
 		var p: Vector3 = all_sites[i]
+		obstacles.append(Rect2(p.x-2.8,p.z-2.8,5.6,5.6))
 		if i in [12,14,16,17,21,22,23,24]:
 			var h := 12.0 if i!=24 else 20.0
 			cube(p+Vector3(0,h/2,0),Vector3(5,h,5),Color("c5b9a7"))
@@ -734,3 +750,8 @@ func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 	world.add_child(label)
 	label.position = p+Vector3(front*2.48,h-0.45,0)
 	label.rotation.y = front*PI/2
+
+func blocked_at(p: Vector2) -> bool:
+	for rect in obstacles:
+		if rect.has_point(p): return true
+	return false
