@@ -33,6 +33,8 @@ var joystick: Control
 var knob: Panel
 var stick_id := -1
 var facing := Vector3(0,0,-1)
+var map_label: Label
+var goal_label: Label
 var walkers: Array[Node3D] = []
 var cars: Array[Node3D] = []
 var clock := 0.0
@@ -54,10 +56,12 @@ func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> M
 func sign_at(pos: Vector3, value: String) -> void:
 	var l := Label3D.new()
 	l.text = value
-	l.font_size = 48
-	l.pixel_size = 0.015
+	l.font_size = 32
+	l.pixel_size = 0.009
+	l.visibility_range_end = 19.0
+	l.fixed_size = false
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.outline_size = 10
+	l.outline_size = 4
 	world.add_child(l)
 	l.position = pos
 func _ready() -> void:
@@ -67,12 +71,13 @@ func _ready() -> void:
 	env.environment.background_color = Color("9bd5e8")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color.WHITE
-	env.environment.ambient_light_energy = 0.65
+	env.environment.ambient_light_energy = 0.42
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
+	sun.light_energy = 0.72
 	world = Node3D.new()
 	add_child(world)
 	cube(Vector3(0,-0.3,0),Vector3(40,0.5,64),Color("91b884"))
@@ -96,7 +101,7 @@ func _ready() -> void:
 	for i in range(8):
 		var p := Vector3(-15,0,-13+i*3.5)
 		cube(p+Vector3(0,0.7,0),Vector3(0.25,1.4,0.25),Color("806044"))
-		cube(p+Vector3(0,1.8,0),Vector3(1.5,1.5,1.5),Color("478653"))
+		rounded(p+Vector3(0,2.0,0),Vector3(1.8,2.0,1.7),Color("478653"),world)
 	for i in range(7):
 		var z := -12.0 + i*4.0
 		cube(Vector3(13,0.1,z),Vector3(2,0.2,1),Color("bba17d"))
@@ -114,6 +119,20 @@ func _ready() -> void:
 		cube(Vector3(13,0.08,z),Vector3(3,0.12,3.9),Color("c6a780"))
 		cube(Vector3(15,0.65,z),Vector3(0.12,1.3,0.12),Color("eee6d4"))
 		cube(Vector3(15,1.1,z),Vector3(0.12,0.12,4),Color("eee6d4"))
+	for z in range(-26,27,7):
+		cube(Vector3(10.5,0.1,z),Vector3(1.0,0.18,1.0),Color("c7b9a0"))
+		cube(Vector3(10.5,1.7,z),Vector3(0.22,3.4,0.22),Color("927459"))
+		for i in range(5):
+			var leaf := rounded(Vector3(10.5,3.5,z),Vector3(0.42,0.18,2.6),Color("397b58"),world)
+			leaf.rotation.y = i*TAU/5.0
+			leaf.position += Vector3(sin(leaf.rotation.y),0,cos(leaf.rotation.y))*0.75
+	for i in range(4):
+		var p: Vector3 = sites[i]
+		for j in range(7):
+			cube(p+Vector3(-2.4+j*0.8,2.42,2.36),Vector3(0.4,0.28,0.95),colors[i])
+		for x in [-2.5,2.5]:
+			cube(p+Vector3(x,0.65,2.5),Vector3(0.55,0.65,0.55),Color("9a654d"))
+			rounded(p+Vector3(x,1.1,2.5),Vector3(0.65,0.7,0.65),Color("477b55"),world)
 	room = Node3D.new()
 	add_child(room)
 	cube(Vector3(0,-0.1,0),Vector3(14,0.2,12),Color("e0c8a2"),room)
@@ -142,18 +161,49 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
-	camera.fov = 68
+	camera.fov = 62
 	camera.position = player.position + Vector3(0,4,7)
 	camera.current = true
 	load_game()
 	decorate_city()
 	make_ui()
 	refresh()
+func rounded(pos: Vector3, scale_v: Vector3, tint: Color, parent: Node3D) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 10
+	mesh.rings = 6
+	m.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	m.material_override = mat
+	parent.add_child(m)
+	m.position = pos
+	m.scale = scale_v
+	return m
 func person(n: Node3D,c: Color) -> void:
-	cube(Vector3(0,0.65,0),Vector3(0.45,0.65,0.32),c,n)
-	cube(Vector3(0,1.13,0),Vector3(0.32,0.32,0.32),Color("d6a47e"),n)
-	for x in [-0.12,0.12]:
-		cube(Vector3(x,0.22,0),Vector3(0.15,0.44,0.22),Color("354052"),n)
+	rounded(Vector3(0,0.91,0),Vector3(0.52,0.68,0.32),c,n)
+	rounded(Vector3(0,1.43,0),Vector3(0.34,0.40,0.34),Color("c99572"),n)
+	rounded(Vector3(0,1.57,0.035),Vector3(0.35,0.22,0.34),Color("40312c"),n)
+	for i in range(2):
+		var side := -1.0 if i == 0 else 1.0
+		var leg := Node3D.new()
+		leg.name = "Leg"+str(i)
+		n.add_child(leg)
+		leg.position = Vector3(side*0.13,0.63,0)
+		rounded(Vector3(0,-0.26,0),Vector3(0.22,0.57,0.23),Color("34465d"),leg)
+		cube(Vector3(0,-0.55,-0.06),Vector3(0.23,0.14,0.36),Color("26333d"),leg)
+		var arm := Node3D.new()
+		arm.name = "Arm"+str(i)
+		n.add_child(arm)
+		arm.position = Vector3(side*0.31,1.12,0)
+		rounded(Vector3(0,-0.13,0),Vector3(0.18,0.33,0.19),c,arm)
+		rounded(Vector3(0,-0.34,0),Vector3(0.15,0.28,0.16),Color("c99572"),arm)
+func animate_person(n: Node3D, moving: bool, phase: float) -> void:
+	for i in range(2):
+		var swing := sin(phase + i*PI)*0.48 if moving else 0.0
+		n.get_node("Leg"+str(i)).rotation.x = swing
+		n.get_node("Arm"+str(i)).rotation.x = -swing
 func make_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -164,10 +214,10 @@ func make_ui() -> void:
 	hud = Label.new()
 	root.add_child(hud)
 	hud.position = Vector2(16,10)
-	hud.add_theme_font_size_override("font_size",22)
+	hud.add_theme_font_size_override("font_size",19)
 	hud.add_theme_color_override("font_color",Color.WHITE)
 	hud.add_theme_color_override("font_outline_color",Color("142d39"))
-	hud.add_theme_constant_override("outline_size",8)
+	hud.add_theme_constant_override("outline_size",4)
 	notice = Label.new()
 	root.add_child(notice)
 	notice.position = Vector2(16,43)
@@ -197,12 +247,10 @@ func make_ui() -> void:
 	knob.add_theme_stylebox_override("panel",ks)
 	panel = VBoxContainer.new()
 	root.add_child(panel)
-	panel.position = Vector2(730,210)
+	panel.position = Vector2(770,270)
 	action = add_button("Interact",interact)
-	add_button("Price + $5",func(): price += 5; refresh())
-	add_button("Price - $5",func(): price = maxi(15,price-5); refresh())
 	add_button("End day",func(): end_day())
-	add_button("More / Bank / Travel",open_menu)
+	add_button("Business menu",open_menu)
 	add_button("Save",func(): save_game(); notice.text = "Saved on device")
 	status_line = Label.new()
 	root.add_child(status_line)
@@ -211,13 +259,13 @@ func make_ui() -> void:
 	status_line.add_theme_constant_override("outline_size",6)
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 func add_button(t: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = t
-	b.custom_minimum_size = Vector2(200,44)
+	b.custom_minimum_size = Vector2(174,46)
 	panel.add_child(b)
 	b.pressed.connect(cb)
 	return b
@@ -246,10 +294,13 @@ func _process(dt: float) -> void:
 		player.position = next
 	if v.length() > 0.1:
 		player.rotation.y = atan2(-v.x,-v.y)
-	camera.position = camera.position.lerp(player.position + Vector3(0,4.8,8), minf(dt*8,1.0))
-	camera.look_at(player.position + Vector3(0,1.1,-2))
+	animate_person(player,v.length()>0.1,clock*11.0)
+	camera.position = camera.position.lerp(player.position + Vector3(0,8.5,9), minf(dt*8,1.0))
+	camera.look_at(player.position + Vector3(0,0.8,-1))
 	for i in range(walkers.size()):
 		walkers[i].position = Vector3(2.8 if i%2==0 else -2.8,0,fposmod(clock*(0.8+i*0.03)+i*3,28)-14)
+	for i in range(walkers.size()):
+		animate_person(walkers[i],true,clock*7.0+i)
 	for i in range(cars.size()):
 		cars[i].position = Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*3+i*8,30)-15)
 	if interior:
@@ -259,7 +310,7 @@ func _process(dt: float) -> void:
 		action.disabled = false
 		return
 	var idx := nearest()
-	action.text = "Interact: "+names[idx] if idx>=0 else "Walk near a shop"
+	action.text = names[idx] if idx>=0 else "Walk near a shop"
 	action.disabled = idx<0
 func interact() -> void:
 	if interior:
@@ -323,11 +374,11 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V5.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
-	if notice.text.is_empty(): notice.text="Mission: earn $1,500 and purchase your first boutique."
+	if notice.text.is_empty(): notice.text="Welcome back. Explore the city and grow your empire."
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation}))
@@ -398,6 +449,10 @@ func menu_action(id: int) -> void:
 			if owned and not staff and cash>=300:
 				cash-=300
 				staff=true
+		12:
+			price += 5
+		13:
+			price = maxi(15,price-5)
 	refresh()
 	save_game()
 func travel(target: int) -> void:
