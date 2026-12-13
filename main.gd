@@ -576,7 +576,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.5-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.6-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -981,15 +981,77 @@ func coastal_details() -> void:
 		cube(Vector3(18,0.075,z-6),Vector3(1.7,0.04,11.7),Color("777d80"))
 		if i%3==0:
 			cube(Vector3(18,0.11,z-6),Vector3(0.07,0.02,2),Color("e9e4d6"))
-	var base := Vector3(23,0,-180)
-	cube(base+Vector3(0,0.35,0),Vector3(3.8,0.7,3.8),Color("8e8c80"))
-	rounded(base+Vector3(0,1.6,0),Vector3(1.4,2.1,0.9),Color("657d70"),world)
-	rounded(base+Vector3(0,2.95,0),Vector3(0.8,0.9,0.8),Color("657d70"),world)
-	cube(base+Vector3(1.15,2.2,0),Vector3(0.09,4,0.09),Color("657d70"))
+	build_neptune()
+
+func neptune_limb(a: Vector3,b: Vector3,width: float,tint: Color) -> void:
+	var part := rounded((a+b)*0.5,Vector3(width,a.distance_to(b)+width*0.45,width),tint,world)
+	part.quaternion = Quaternion(Vector3.UP,(b-a).normalized())
+
+func build_neptune() -> void:
+	var p := Vector3(24,0,-180)
+	var bronze := Color("52645b")
+	var dark := Color("394c46")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3100
+	cube(p+Vector3(0,0.08,0),Vector3(7,0.16,7),Color("b5afa1"))
+	for i in range(34):
+		var angle := float(i)*2.39996
+		var y := rng.randf_range(0.4,3.0)
+		var radius := rng.randf_range(0.65,1.45)*(1.0-y*0.12)
+		var rock := rounded(p+Vector3(cos(angle)*radius,y,sin(angle)*radius),Vector3(rng.randf_range(0.65,1.5),rng.randf_range(0.65,1.5),rng.randf_range(0.7,1.4)),Color("b29a7b").lerp(Color("655a4d"),rng.randf()*0.65),world)
+		rock.rotation = Vector3(rng.randf(),angle,rng.randf())
+	rounded(p+Vector3(0,3.15,0),Vector3(2.4,0.8,1.6),bronze,world)
+	rounded(p+Vector3(0,4.05,0),Vector3(1.45,2.0,1.05),bronze,world)
+	rounded(p+Vector3(0,4.8,0),Vector3(2.0,1.05,1.15),bronze,world)
+	for side in [-1,1]:
+		rounded(p+Vector3(-0.43,4.65,side*0.46),Vector3(0.5,0.64,0.9),bronze,world)
+		for i in range(3):
+			rounded(p+Vector3(-0.48,4.2-i*0.26,side*0.24),Vector3(0.26,0.29,0.42),bronze,world)
+	rounded(p+Vector3(0,5.25,0),Vector3(0.66,0.65,0.66),bronze,world)
+	rounded(p+Vector3(0,5.85,0),Vector3(0.95,1.05,0.9),bronze,world)
+	rounded(p+Vector3(-0.48,5.86,0),Vector3(0.32,0.35,0.23),bronze,world)
+	for side in [-1,1]:
+		rounded(p+Vector3(-0.42,6.04,side*0.22),Vector3(0.23,0.15,0.36),dark,world)
+		for i in range(7):
+			var curl := rounded(p+Vector3(-0.43+0.045*i,5.65-i*0.075,side*(0.12+i*0.028)),Vector3(0.25,0.48,0.19),dark,world)
+			curl.rotation.x = side*0.25
+	for i in range(18):
+		var a := float(i)*TAU/18.0
+		rounded(p+Vector3(cos(a)*0.44,6.15+0.13*sin(a*3.0),sin(a)*0.44),Vector3(0.32,0.43,0.32),dark,world)
+	neptune_limb(p+Vector3(0,4.85,-0.85),p+Vector3(-0.15,4.1,-1.5),0.65,bronze)
+	neptune_limb(p+Vector3(-0.15,4.1,-1.5),p+Vector3(-0.8,4.7,-1.9),0.48,bronze)
+	neptune_limb(p+Vector3(0,4.8,0.85),p+Vector3(-0.05,3.95,1.25),0.7,bronze)
+	neptune_limb(p+Vector3(-0.05,3.95,1.25),p+Vector3(-0.95,3.35,0.75),0.5,bronze)
+	rounded(p+Vector3(-0.95,3.35,0.75),Vector3(0.48,0.32,0.55),bronze,world)
+	for i in range(4):
+		neptune_limb(p+Vector3(-1.0,3.35,0.53+i*0.14),p+Vector3(-1.3,3.18,0.53+i*0.14),0.13,bronze)
+	neptune_limb(p+Vector3(-0.8,2.9,-1.7),p+Vector3(-0.8,7.0,-2.2),0.12,dark)
+	neptune_limb(p+Vector3(-0.8,6.65,-2.55),p+Vector3(-0.8,6.65,-1.85),0.12,dark)
 	for j in [-1,0,1]:
-		cube(base+Vector3(1.15+j*0.24,4.15,0),Vector3(0.08,0.55,0.08),Color("657d70"))
-	cube(base+Vector3(1.15,3.9,0),Vector3(0.55,0.08,0.08),Color("657d70"))
-	sign_at(base+Vector3(0,4.8,0),"King Neptune - 31st Street")
+		neptune_limb(p+Vector3(-0.8,6.65,-2.2+j*0.35),p+Vector3(-0.8,7.25+0.2*(1-abs(j)),-2.2+j*0.4),0.13,bronze)
+	rounded(p+Vector3(-1.0,3.0,0.7),Vector3(1.5,0.55,1.1),dark,world)
+	rounded(p+Vector3(-1.8,3.0,0.7),Vector3(0.48,0.35,0.4),bronze,world)
+	for side in [-1,1]:
+		for i in range(2):
+			var fin := rounded(p+Vector3(-1.2+i*0.65,2.9,0.7+side*0.62),Vector3(0.65,0.16,0.36),bronze,world)
+			fin.rotation.y = side*0.6
+	for i in range(4):
+		var a := float(i)*TAU/4.0
+		var center := p+Vector3(cos(a)*1.4,1.2+i*0.38,sin(a)*1.4)
+		var dolphin := rounded(center,Vector3(0.65,0.6,2.0),bronze,world)
+		dolphin.rotation.y = -a
+		var tail := rounded(center+Vector3(sin(a)*0.9,0.12,-cos(a)*0.9),Vector3(0.8,0.15,0.35),dark,world)
+		tail.rotation.y = -a
+	for i in range(12):
+		var a := float(i)*TAU/12.0
+		var post := p+Vector3(cos(a)*3.0,0.65,sin(a)*3.0)
+		cube(post,Vector3(0.24,1.15,0.24),Color("c6b89a"))
+		rounded(post+Vector3(0,0.66,0),Vector3(0.32,0.32,0.32),Color("c6b89a"),world)
+		var next := p+Vector3(cos(a+TAU/12.0)*3.0,0.65,sin(a+TAU/12.0)*3.0)
+		for h in [0.0,0.4]:
+			neptune_limb(post+Vector3(0,h,0),next+Vector3(0,h,0),0.07,Color("969e9e"))
+	obstacles.append(Rect2(p.x-2.1,p.z-2.1,4.2,4.2))
+	sign_at(p+Vector3(0,7.8,0),"King Neptune - 31st Street")
 
 func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 	var palette := [Color("e5d8bf"),Color("e8e3d6"),Color("b78c71"),Color("d2c5b0"),Color("c7d1d0"),Color("ead6b6")]
