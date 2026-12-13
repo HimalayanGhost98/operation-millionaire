@@ -284,7 +284,7 @@ func make_ui() -> void:
 	portfolio_dialog.title = "Your business empire"
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 func add_button(t: String, cb: Callable) -> Button:
@@ -451,7 +451,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.3  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -544,6 +544,11 @@ func menu_action(id: int) -> void:
 			claim_mission()
 		16:
 			night_override = not night_override
+		17:
+			export_save()
+		18:
+			import_save_dialog()
+			return
 	refresh()
 	save_game()
 func travel(target: int) -> void:
@@ -850,3 +855,58 @@ func custom_player(n: Node3D) -> void:
 		arm.position = Vector3(side*0.31,1.17,0)
 		rounded(Vector3(0,-0.22,0),Vector3(0.20,0.49,0.21),navy,arm)
 		rounded(Vector3(0,-0.46,0),Vector3(0.14,0.17,0.15),skin,arm)
+
+func export_save() -> void:
+	save_game()
+	var data := FileAccess.get_file_as_string("user://empire.json")
+	if OS.has_feature("web"):
+		JavaScriptBridge.download_buffer(data.to_utf8_buffer(),"operation-millionaire-save.json","application/json")
+	var dialog := AcceptDialog.new()
+	add_child(dialog)
+	dialog.title = "Copy save backup"
+	var field := TextEdit.new()
+	field.custom_minimum_size = Vector2(460,180)
+	field.text = data
+	field.editable = false
+	dialog.add_child(field)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+func import_save_dialog() -> void:
+	var dialog := ConfirmationDialog.new()
+	add_child(dialog)
+	dialog.title = "Replace progress with backup?"
+	var field := TextEdit.new()
+	field.custom_minimum_size = Vector2(460,180)
+	field.placeholder_text = "Paste exported JSON save here"
+	dialog.add_child(field)
+	dialog.confirmed.connect(func():
+		var data = JSON.parse_string(field.text)
+		if not data is Dictionary:
+			notice.text = "Invalid backup."
+			return
+		for key in ["cash","day","stock","price"]:
+			if not data.has(key) or not (data[key] is float or data[key] is int):
+				notice.text = "Invalid backup."
+				return
+		for key in ["branches","inventory","employees"]:
+			if not data.has(key) or not data[key] is Array or data[key].size()!=3:
+				notice.text = "Invalid backup."
+				return
+		save_game()
+		var old := FileAccess.get_file_as_string("user://empire.json")
+		var backup := FileAccess.open("user://empire-before-import.json",FileAccess.WRITE)
+		if backup:
+			backup.store_string(old)
+			backup.close()
+		var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
+		if f:
+			f.store_string(JSON.stringify(data))
+			f.close()
+			load_game()
+			refresh()
+			notice.text = "Backup imported."
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
