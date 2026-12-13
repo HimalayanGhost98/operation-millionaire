@@ -11,7 +11,9 @@ for asset in ("Asphalt012", "Concrete034", "Bricks059"):
     item = data["foundAssets"][0]
     downloads = item["downloadFolders"]["default"]["downloadFiletypeCategories"]["zip"]["downloads"]
     choice = next(d for d in downloads if d.get("attribute") == "1K-JPG")
-    with urllib.request.urlopen(choice["downloadLink"], timeout=120) as response:
+    request = urllib.request.Request(choice["downloadLink"], headers={"User-Agent": "OperationMillionaire/1.0 (CC0 asset importer)", "Accept": "application/zip, application/octet-stream"})
+    print(f"Downloading {asset}: {choice['downloadLink']}", flush=True)
+    with urllib.request.urlopen(request, timeout=120) as response:
         archive = zipfile.ZipFile(io.BytesIO(response.read()))
     color = next(n for n in archive.namelist() if n.lower().endswith("_color.jpg"))
     target = OUT / (asset + ".jpg")
