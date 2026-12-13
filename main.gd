@@ -1119,7 +1119,7 @@ func toggle_car() -> void:
 	if interior: return
 	if driving:
 		for offset in [Vector3(2,0,0),Vector3(-2,0,0),Vector3(0,0,2),Vector3(0,0,-2)]:
-			var p := personal_car.position+offset
+			var p: Vector3 = personal_car.position+offset
 			if not blocked_at(Vector2(p.x,p.z)):
 				driving = false
 				player.position = p
