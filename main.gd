@@ -21,6 +21,15 @@ var last_sales := 0
 var active_local := -1
 var detail_elapsed := 0.0
 var local_profit := [0,0]
+var ventures := [false,false,false]
+var venture_stock := [0,0,0]
+var venture_staff := [false,false,false]
+var venture_profit := [0,0,0]
+const VENTURE_NAMES = ["Coffee shop","Bike rental","Food truck"]
+const VENTURE_COST = [1800,2400,3500]
+const VENTURE_PRICE = [8,22,14]
+const VENTURE_SUPPLY = [3,4,6]
+const VENTURE_DAILY = [18,28,35]
 var local_owned := [false,false]
 var local_stock := [0,0]
 var local_staff := [false,false]
@@ -600,6 +609,17 @@ func end_day(show_message: bool = true) -> void:
 		cash += sold*18-8
 		last_revenue += sold*18
 		last_expenses += 8
+	for i in range(3):
+		if not ventures[i]: continue
+		var sold := mini(int(venture_stock[i]),maxi(0,int((18 if i==0 else (8 if i==1 else 14))*demand))) if venture_staff[i] else 0
+		var revenue := sold*int(VENTURE_PRICE[i])
+		var overhead := int(VENTURE_DAILY[i])+(45 if venture_staff[i] else 0)
+		venture_stock[i] -= sold
+		venture_profit[i] += revenue-overhead
+		cash += revenue-overhead
+		last_revenue += revenue
+		last_expenses += overhead
+		last_sales += sold
 	if show_message: notice.text="Daily sales $%d | Expenses $%d" % [last_revenue,last_expenses]
 	refresh()
 	save_game()
@@ -607,7 +627,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.11-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.6.0-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -615,7 +635,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -650,6 +670,10 @@ func load_game() -> void:
 		local_stock = data.get("local_stock",[0,0])
 		local_staff = data.get("local_staff",[false,false])
 		local_profit = data.get("local_profit",[0,0])
+		ventures = venture_values(data.get("ventures",[]),false)
+		venture_stock = venture_values(data.get("venture_stock",[]),0)
+		venture_staff = venture_values(data.get("venture_staff",[]),false)
+		venture_profit = venture_values(data.get("venture_profit",[]),0)
 		driving = false
 		player.show()
 		decorate_city()
@@ -919,8 +943,11 @@ func show_portfolio() -> void:
 	var branch_count := branches.count(true) + (1 if owned and not branches[city] else 0) - (1 if not owned and branches[city] else 0)
 	branch_count += local_owned.count(true)
 	var assets := cash + savings - debt + branch_count*1500 + stock*15 + (900+kiosk_stock*8 if kiosk_owned else 0)
+	for i in range(3):
+		if ventures[i]: assets += int(VENTURE_COST[i])+int(venture_stock[i])*int(VENTURE_SUPPLY[i])
 	portfolio_dialog.dialog_text = "Cash: $%d\nSavings: $%d\nDebt: $%d\nEstimated net worth: $%d\nBoutiques: %d\nBoutique sales: %d\nKiosk: %s\nKiosk stock: %d\nKiosk sales: %d\nWork shifts: %d" % [cash,savings,debt,assets,branch_count,total_sales,"Owned" if kiosk_owned else "Not owned",kiosk_stock,kiosk_sales,shifts]
-	portfolio_dialog.popup_centered(Vector2i(360,360))
+	portfolio_dialog.dialog_text += "\nOther businesses: %d" % ventures.count(true)
+	portfolio_dialog.popup_centered(Vector2i(360,390))
 
 func build_oceanfront() -> void:
 	cube(Vector3(0,-0.3,-6),Vector3(68,0.5,400),Color("aaa79c"))
@@ -1469,14 +1496,16 @@ func expansion_dialog() -> void:
 	chooser.dialog_text = "Open a local branch or expand internationally."
 	chooser.add_button("Virginia Beach branches",true,"local")
 	chooser.add_button("Other cities",true,"travel")
+	chooser.add_button("New industries",true,"ventures")
 	chooser.custom_action.connect(func(value: StringName):
 		chooser.queue_free()
 		if value == &"local": local_branch_dialog()
+		elif value == &"ventures": venture_picker()
 		else: international_expansion()
 	)
 	chooser.confirmed.connect(chooser.queue_free)
 	chooser.canceled.connect(chooser.queue_free)
-	chooser.popup_centered(Vector2i(520,180))
+	chooser.popup_centered(Vector2i(680,200))
 
 func international_expansion() -> void:
 	var dialog := AcceptDialog.new()
@@ -1877,3 +1906,61 @@ func build_coastal_palm(p: Vector3) -> void:
 		var tip := crown+outward*1.4+Vector3(0,-0.32,0)
 		neptune_limb(crown,crown+outward*0.65+Vector3(0,0.25,0),0.24,Color("54754b"))
 		neptune_limb(crown+outward*0.65+Vector3(0,0.25,0),tip,0.30,Color("41683e"))
+
+func venture_values(value: Variant, fallback: Variant) -> Array:
+	var result: Array = [fallback,fallback,fallback]
+	if value is Array and value.size()==3:
+		for i in range(3):
+			if typeof(value[i])==typeof(fallback) or (fallback is int and value[i] is float):
+				result[i] = bool(value[i]) if fallback is bool else int(value[i])
+	return result
+
+func venture_picker() -> void:
+	var dialog := AcceptDialog.new()
+	add_child(dialog)
+	dialog.title = "New industries"
+	dialog.dialog_text = "Diversify your empire. Hire staff and buy supplies to generate daily revenue."
+	for i in range(3):
+		dialog.add_button(str(VENTURE_NAMES[i])+(" - Manage" if ventures[i] else " $%d" % VENTURE_COST[i]),true,str(i))
+	dialog.custom_action.connect(func(value: StringName):
+		dialog.queue_free()
+		manage_venture(int(str(value)))
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(690,200))
+
+func manage_venture(i: int) -> void:
+	var dialog := AcceptDialog.new()
+	add_child(dialog)
+	dialog.title = VENTURE_NAMES[i]
+	if not ventures[i]:
+		dialog.dialog_text = "Purchase: $%d\nDaily overhead: $%d plus $45 staff\nRevenue per sale: $%d" % [VENTURE_COST[i],VENTURE_DAILY[i],VENTURE_PRICE[i]]
+		dialog.add_button("Purchase",true,"buy")
+	else:
+		dialog.dialog_text = "Supplies: %d\nStaff: %s\nCumulative cash flow: $%d\nDaily overhead: $%d" % [venture_stock[i],"Hired" if venture_staff[i] else "None",venture_profit[i],int(VENTURE_DAILY[i])+(45 if venture_staff[i] else 0)]
+		dialog.add_button("Buy 30 supplies $%d" % (30*int(VENTURE_SUPPLY[i])),true,"stock")
+		if not venture_staff[i]: dialog.add_button("Hire $300",true,"hire")
+	dialog.custom_action.connect(func(value: StringName):
+		var cost: int = 0
+		match value:
+			&"buy": cost = VENTURE_COST[i]
+			&"stock": cost = 30*int(VENTURE_SUPPLY[i])
+			&"hire": cost = 300
+		if cash>=cost:
+			cash -= cost
+			match value:
+				&"buy": ventures[i] = true
+				&"stock": venture_stock[i] += 30
+				&"hire": venture_staff[i] = true
+			venture_profit[i] -= cost
+			notice.text = "Business updated."
+		else: notice.text = "Not enough cash."
+		refresh()
+		save_game()
+		dialog.queue_free()
+		manage_venture(i)
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(520,250))
