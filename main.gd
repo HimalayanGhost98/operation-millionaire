@@ -15,6 +15,10 @@ var customer_wait := 0.0
 var shop_employee: Node3D
 var display_items: Array[Node3D] = []
 var customer_ready := false
+var shop_levels := [0,0,0]
+var shop_themes := [0,0,0]
+var upgrade_display: Node3D
+var theme_wall: MeshInstance3D
 var city_names := ["Virginia Beach", "Kathmandu", "Manila"]
 var city_coords := [Vector2(36.852,-75.977),Vector2(27.7172,85.324),Vector2(14.5995,120.9842)]
 var branches := [false,false,false]
@@ -291,7 +295,7 @@ func make_ui() -> void:
 	portfolio_dialog.title = "Your business empire"
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 func add_button(t: String, cb: Callable) -> Button:
@@ -376,6 +380,10 @@ func _process(dt: float) -> void:
 		animate_person(shop_customer,moving,clock*9)
 		customer_ready = customer_wait<=0.0 and not moving
 		shop_employee.visible = staff
+		upgrade_display.visible = int(shop_levels[city])>0
+		var theme_color: Color = [Color("648e88"),Color("b78c71"),Color("34465d")][int(shop_themes[city])]
+		var wall_mat := theme_wall.material_override as StandardMaterial3D
+		wall_mat.albedo_color = theme_color
 		for j in range(display_items.size()):
 			display_items[j].visible = j<stock
 		var at_exit := player.position.distance_to(Vector3(0,0,4.6)) < 1.4
@@ -456,6 +464,7 @@ func interact() -> void:
 func end_day(show_message: bool = true) -> void:
 	day+=1
 	var sales := mini(stock, maxi(0, 12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0)) if staff else 2) if owned else 0
+	sales = mini(stock,sales+int(shop_levels[city])*2) if owned else 0
 	stock-=sales
 	total_sales+=sales
 	rival = clampi(rival + randi_range(-3,4) - int(reputation/10.0),5,90)
@@ -477,7 +486,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.5  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.6  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -485,7 +494,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -510,6 +519,8 @@ func load_game() -> void:
 		kiosk_sales=int(data.get("kiosk_sales",0))
 		shifts=int(data.get("shifts",0))
 		claimed=int(data.get("claimed",0))
+		shop_levels = safe_shop_values(data.get("shop_levels",[]))
+		shop_themes = safe_shop_values(data.get("shop_themes",[]))
 		decorate_city()
 func open_menu() -> void:
 	direction = Vector2.ZERO
@@ -575,6 +586,13 @@ func menu_action(id: int) -> void:
 		18:
 			import_save_dialog()
 			return
+		19:
+			upgrade_boutique()
+		20:
+			if owned:
+				shop_themes[city] = (int(shop_themes[city])+1)%3
+				notice.text = "Boutique theme changed."
+			else: notice.text = "Purchase a boutique first."
 	refresh()
 	save_game()
 func travel(target: int) -> void:
@@ -983,5 +1001,37 @@ func build_shop_details() -> void:
 	person(shop_employee,Color("253449"))
 	shop_employee.position = Vector3(4,0,4.1)
 	shop_employee.hide()
+	upgrade_display = Node3D.new()
+	room.add_child(upgrade_display)
+	cube(Vector3(-5.9,0.65,1),Vector3(0.65,1.3,2),Color("91694d"),upgrade_display)
+	for i in range(4):
+		cube(Vector3(-5.9,1.38,0.3+i*0.45),Vector3(0.4,0.12,0.35),colors[i],upgrade_display)
+	upgrade_display.hide()
+	theme_wall = cube(Vector3(0,2.35,-5.55),Vector3(8,0.65,0.12),Color("648e88"),room)
+	theme_wall.material_override = theme_wall.material_override.duplicate()
 	for i in range(6):
 		cube(Vector3(-5.5+i*2.2,0.015,0),Vector3(0.025,0.02,10),Color("b8b0a0"),room)
+
+func safe_shop_values(value: Variant) -> Array:
+	var result := [0,0,0]
+	if value is Array and value.size()==3:
+		for i in range(3):
+			if value[i] is int or value[i] is float:
+				result[i] = clampi(int(value[i]),0,2)
+	return result
+
+func upgrade_boutique() -> void:
+	if not owned:
+		notice.text = "Purchase a boutique first."
+		return
+	var level := int(shop_levels[city])
+	if level>=2:
+		notice.text = "Boutique fully upgraded."
+		return
+	var cost := 500 if level==0 else 1200
+	if cash<cost:
+		notice.text = "Upgrade requires $%d." % cost
+		return
+	cash -= cost
+	shop_levels[city] = level+1
+	notice.text = "Boutique level %d: up to %d extra daily sales." % [level+1,(level+1)*2]
