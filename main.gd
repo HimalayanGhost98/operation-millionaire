@@ -219,11 +219,18 @@ func _ready() -> void:
 func rounded(pos: Vector3, scale_v: Vector3, tint: Color, parent: Node3D) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
-	mesh.radial_segments = 10
-	mesh.rings = 6
+	var landmark := pos.z < -174.0 and pos.z > -186.0 and pos.x > 20.0 and parent == world
+	mesh.radial_segments = 24 if landmark else 10
+	mesh.rings = 14 if landmark else 6
 	m.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
+	if landmark:
+		mat.roughness = 0.68
+		if tint in [Color("78877b"),Color("52665d")]:
+			mat.metallic = 0.28
+			mat.emission_enabled = true
+			mat.emission = tint*0.09
 	m.material_override = mat
 	parent.add_child(m)
 	m.position = pos
@@ -362,9 +369,9 @@ func _process(dt: float) -> void:
 	for i in range(surf.size()):
 		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
 	var night := night_override or fposmod(clock,180.0)>135.0
-	sun_light.light_energy = lerpf(sun_light.light_energy,0.12 if night else 0.52,minf(dt,1.0))
+	sun_light.light_energy = lerpf(sun_light.light_energy,0.18 if night else 0.40,minf(dt,1.0))
 	sky.background_color = sky.background_color.lerp(Color("263c60") if night else Color("9bd5e8"),minf(dt,1.0))
-	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.24 if night else 0.58,minf(dt,1.0))
+	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.32 if night else 0.40,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
 	var target_velocity := move.limit_length(1)*(13.0 if driving else 3.2)
@@ -600,7 +607,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.10-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.11-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -947,7 +954,7 @@ func build_oceanfront() -> void:
 					for bay in [-1,0,1]:
 						cube(p+Vector3(side*2.53,floor_i*2,bay*1.9),Vector3(0.08,0.85,1.35),Color("668e9f"))
 					cube(p+Vector3(0,floor_i*2,side*3.53),Vector3(3.8,0.85,0.08),Color("668e9f"))
-		if i%2==0:
+		if i%2==0 and absf(z+180.0)>8.0:
 			cube(Vector3(20,1.5,z),Vector3(0.15,3,0.15),Color("394b55"))
 			lamps.append(cube(Vector3(20,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba")))
 	var all_sites := sites+extra_sites
@@ -980,8 +987,7 @@ func street_details() -> void:
 			cube(Vector3(x+3.1,0.1,z-6),Vector3(0.24,0.18,8.0),Color("bdb6a7"))
 		if i%2==0:
 			var p := Vector3(25,0,z-5)
-			cube(p+Vector3(0,0.75,0),Vector3(0.16,1.5,0.16),Color("775c43"))
-			rounded(p+Vector3(0,1.9,0),Vector3(1.6,1.6,1.6),Color("527b49"),world)
+			build_coastal_palm(p)
 			cube(Vector3(21,0.45,z-4),Vector3(1.7,0.16,0.55),Color("987655"))
 			for x in [20.4,21.6]:
 				cube(Vector3(x,0.22,z-4),Vector3(0.12,0.45,0.45),Color("46515a"))
@@ -1030,8 +1036,8 @@ func neptune_limb(a: Vector3,b: Vector3,width: float,tint: Color) -> void:
 
 func build_neptune() -> void:
 	var p := Vector3(24,0,-180)
-	var bronze := Color("52645b")
-	var dark := Color("394c46")
+	var bronze := Color("78877b")
+	var dark := Color("52665d")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3100
 	cube(p+Vector3(0,0.08,0),Vector3(7,0.16,7),Color("b5afa1"))
@@ -1857,3 +1863,17 @@ func setup_environment_audio() -> void:
 	coast_audio.volume_db = -38.0
 	add_child(coast_audio)
 	coast_audio.play()
+
+func build_coastal_palm(p: Vector3) -> void:
+	var trunk := Color("8c7964")
+	for i in range(8):
+		var center := p+Vector3(0.025*i,0.22+i*0.39,0)
+		var segment := rounded(center,Vector3(0.24-i*0.009,0.49,0.24-i*0.009),trunk.darkened(float(i%2)*0.12),world)
+		segment.rotation.z = -0.06
+	var crown := p+Vector3(0.18,3.25,0)
+	for i in range(7):
+		var angle := float(i)*TAU/7.0
+		var outward := Vector3(cos(angle),0,sin(angle))
+		var tip := crown+outward*1.4+Vector3(0,-0.32,0)
+		neptune_limb(crown,crown+outward*0.65+Vector3(0,0.25,0),0.24,Color("54754b"))
+		neptune_limb(crown+outward*0.65+Vector3(0,0.25,0),tip,0.30,Color("41683e"))
