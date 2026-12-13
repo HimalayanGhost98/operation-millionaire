@@ -317,7 +317,7 @@ func make_ui() -> void:
 	portfolio_dialog.title = "Your business empire"
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme", "Market and daily report", "Real Oceanfront map preview"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme", "Market and daily report", "Real Oceanfront map preview", "3D geographic preview"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 	car_button = add_button("Buy car $800",toggle_car)
@@ -674,6 +674,9 @@ func menu_action(id: int) -> void:
 			return
 		22:
 			show_geo_preview()
+			return
+		23:
+			show_geo_3d()
 			return
 	refresh()
 	save_game()
@@ -1401,3 +1404,107 @@ func show_geo_preview() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(460,440))
+
+func show_geo_3d() -> void:
+	var path := "res://data/oceanfront_compact.json"
+	if not FileAccess.file_exists(path):
+		notice.text = "Geographic data unavailable."
+		return
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not data is Dictionary: return
+	var dialog := AcceptDialog.new()
+	add_child(dialog)
+	dialog.title = "3D Oceanfront | geographic reconstruction"
+	var holder := SubViewportContainer.new()
+	holder.custom_minimum_size = Vector2(650,400)
+	holder.stretch = true
+	dialog.add_child(holder)
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	holder.add_child(viewport)
+	var root := Node3D.new()
+	viewport.add_child(root)
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.position = Vector3(110,170,150)
+	camera.look_at(Vector3(0,0,0))
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 420
+	camera.far = 800
+	camera.current = true
+	var light := DirectionalLight3D.new()
+	root.add_child(light)
+	light.rotation_degrees = Vector3(-55,-35,0)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color("a9d9e8")
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color.WHITE
+	env.environment.ambient_light_energy = 0.65
+	root.add_child(env)
+	var ground := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(100,400)
+	ground.mesh = plane
+	var ground_mat := StandardMaterial3D.new()
+	ground_mat.albedo_color = Color("d9d2bc")
+	ground.material_override = ground_mat
+	root.add_child(ground)
+	var roads := SurfaceTool.new()
+	var buildings := SurfaceTool.new()
+	roads.begin(Mesh.PRIMITIVE_TRIANGLES)
+	buildings.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var road_count := 0
+	var building_count := 0
+	for f in data.get("features",[]):
+		var poly := PackedVector2Array()
+		for p in f.get("points",[]):
+			poly.append(Vector2(float(p[0]),float(p[1])))
+		if f.get("kind")=="road":
+			for i in range(poly.size()-1):
+				var a := poly[i]
+				var b := poly[i+1]
+				if a.distance_to(b)<0.01: continue
+				if absf(a.x)>48 or absf(b.x)>48 or absf(a.y)>198 or absf(b.y)>198: continue
+				var n := (b-a).orthogonal().normalized()*0.65
+				geo_triangle(roads,a+n,b+n,b-n,0.04)
+				geo_triangle(roads,a+n,b-n,a-n,0.04)
+				road_count+=1
+		elif poly.size()>3:
+			if poly[0]==poly[poly.size()-1]: poly.remove_at(poly.size()-1)
+			var valid := true
+			for p in poly:
+				if absf(p.x)>48 or absf(p.y)>198: valid=false
+			if not valid: continue
+			var indices := Geometry2D.triangulate_polygon(poly)
+			if indices.is_empty(): continue
+			var h := clampf(float(f.get("height",6))*0.35,1.2,10.5)
+			for i in range(0,indices.size(),3):
+				geo_triangle(buildings,poly[indices[i]],poly[indices[i+1]],poly[indices[i+2]],h)
+			for i in range(poly.size()):
+				var a := poly[i]
+				var b := poly[(i+1)%poly.size()]
+				for v in [Vector3(a.x,0,a.y),Vector3(b.x,0,b.y),Vector3(b.x,h,b.y),Vector3(a.x,0,a.y),Vector3(b.x,h,b.y),Vector3(a.x,h,a.y)]:
+					buildings.add_vertex(v)
+			building_count+=1
+	if road_count>0: geo_mesh(root,roads,Color("59636b"))
+	if building_count>0: geo_mesh(root,buildings,Color("c39b7b"))
+	dialog.get_ok_button().text = "Close preview | OpenStreetMap ODbL"
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(690,460))
+
+func geo_triangle(st: SurfaceTool,a: Vector2,b: Vector2,c: Vector2,h: float) -> void:
+	for p in [a,b,c]:
+		st.add_vertex(Vector3(p.x,h,p.y))
+
+func geo_mesh(root: Node3D,st: SurfaceTool,color: Color) -> void:
+	st.generate_normals()
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.material_override = mat
+	root.add_child(mesh)
