@@ -54,6 +54,7 @@ var walkers: Array[Node3D] = []
 var cars: Array[Node3D] = []
 var clock := 0.0
 var materials: Dictionary = {}
+var surface_textures: Dictionary = {}
 var boxes: Dictionary = {}
 var obstacles: Array[Rect2] = []
 var map_elapsed := 0.0
@@ -72,6 +73,15 @@ func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> M
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
 		mat.roughness = 0.88
+		var kind := "stone"
+		if color in [Color("424b52"),Color("4b555d")]: kind = "asphalt"
+		elif color == Color("e8d2a0"): kind = "sand"
+		elif color == Color("c4ad92"): kind = "wood"
+		elif color == Color("b78c71"): kind = "brick"
+		if kind != "stone" or color in [Color("aaa79c"),Color("e5d8bf"),Color("e8e3d6"),Color("d2c5b0"),Color("c7d1d0"),Color("ead6b6")]:
+			mat.albedo_texture = surface_texture(kind)
+			mat.uv1_triplanar = true
+			mat.uv1_scale = Vector3(0.7,0.7,0.7)
 		materials[color] = mat
 	m.material_override = materials[color]
 	if parent == null: parent = world if is_instance_valid(world) else self
@@ -104,7 +114,7 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 35.0
-	sun.light_energy = 0.62
+	sun.light_energy = 0.52
 	sun_light = sun
 	world = Node3D.new()
 	add_child(world)
@@ -299,9 +309,9 @@ func _process(dt: float) -> void:
 	for i in range(surf.size()):
 		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
 	var night := night_override or fposmod(clock,180.0)>135.0
-	sun_light.light_energy = lerpf(sun_light.light_energy,0.12 if night else 0.62,minf(dt,1.0))
+	sun_light.light_energy = lerpf(sun_light.light_energy,0.12 if night else 0.52,minf(dt,1.0))
 	sky.background_color = sky.background_color.lerp(Color("263c60") if night else Color("9bd5e8"),minf(dt,1.0))
-	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.24 if night else 0.42,minf(dt,1.0))
+	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.24 if night else 0.58,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
 	var next := player.position + move.limit_length(1)*dt*5
@@ -336,7 +346,11 @@ func _process(dt: float) -> void:
 	for i in range(walkers.size()):
 		animate_person(walkers[i],true,clock*7.0+i)
 	for i in range(cars.size()):
-		cars[i].position = Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*3+i*90,372)-192)
+		var car := cars[i]
+		var target := Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*3+i*90,372)-192)
+		if target.distance_to(player.position)>2.2:
+			car.position = target
+		car.visible = not interior and car.position.distance_to(player.position)>1.4
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
@@ -437,7 +451,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.0  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -769,3 +783,31 @@ func blocked_at(p: Vector2) -> bool:
 	for rect in obstacles:
 		if rect.has_point(p): return true
 	return false
+
+func surface_texture(kind: String) -> Texture2D:
+	if surface_textures.has(kind):
+		return surface_textures[kind]
+	var img := Image.create(128,128,false,Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 713
+	for y in range(128):
+		for x in range(128):
+			var shade := rng.randf_range(0.83,1.0)
+			if kind == "brick":
+				var row := int(y/16.0)
+				if y%16<2 or (x+(row%2)*16)%32<2:
+					shade = 0.57
+				else:
+					shade *= 0.92+0.08*sin(float(row)*2.0)
+			elif kind == "wood":
+				shade *= 0.91+0.09*sin(float(x)*0.8+sin(float(y)*0.08))
+				if x%32<2: shade *= 0.65
+			elif kind == "asphalt":
+				shade = rng.randf_range(0.66,1.0)
+			elif kind == "sand":
+				shade = rng.randf_range(0.88,1.0)
+			img.set_pixel(x,y,Color(shade,shade,shade))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	surface_textures[kind] = tex
+	return tex
