@@ -53,6 +53,7 @@ var portfolio_dialog: AcceptDialog
 var walkers: Array[Node3D] = []
 var cars: Array[Node3D] = []
 var clock := 0.0
+var surf: Array[MeshInstance3D] = []
 var sites := [Vector3(8,0,0),Vector3(-8,0,12),Vector3(-20,0,-12),Vector3(-20,0,24)]
 var names := ["T-Shirt Factory 1602", "Your boutique", "Wholesale market", "Apartment"]
 var colors := [Color("e8a66b"),Color("55b9a3"),Color("e3c66f"),Color("829dc7")]
@@ -100,6 +101,7 @@ func _ready() -> void:
 	add_child(world)
 	build_oceanfront()
 	street_details()
+	coastal_details()
 	room = Node3D.new()
 	add_child(room)
 	cube(Vector3(0,-0.1,0),Vector3(14,0.2,12),Color("e0c8a2"),room)
@@ -282,6 +284,8 @@ func nearest() -> int:
 	return best
 func _process(dt: float) -> void:
 	clock += dt
+	for i in range(surf.size()):
+		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
 	var night := night_override or fposmod(clock,180.0)>135.0
 	sun_light.light_energy = lerpf(sun_light.light_energy,0.12 if night else 0.62,minf(dt,1.0))
 	sky.background_color = sky.background_color.lerp(Color("263c60") if night else Color("9bd5e8"),minf(dt,1.0))
@@ -409,7 +413,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V6.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V6.3  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -682,3 +686,31 @@ func street_details() -> void:
 	for i in range(100):
 		var z := -204.0+i*4.0
 		cube(Vector3(22,0.11,z),Vector3(4.8,0.025,0.045),Color("9e8c76"))
+
+func coastal_details() -> void:
+	for i in range(12):
+		var wave := cube(Vector3(46+i*0.45,0.015,-6),Vector3(0.13,0.025,390),Color("b3dce0"))
+		surf.append(wave)
+	var pier_z := 12.0
+	cube(Vector3(48,1.1,pier_z),Vector3(49,0.35,3.2),Color("9d8264"))
+	for i in range(9):
+		var x := 26.0+i*5.5
+		for side in [-1,1]:
+			cube(Vector3(x,0.35,pier_z+side*1.35),Vector3(0.28,2.1,0.28),Color("78634f"))
+	for side in [-1,1]:
+		cube(Vector3(48,2.0,pier_z+side*1.45),Vector3(49,0.12,0.14),Color("a58d72"))
+	sign_at(Vector3(25,3,12),"Fishing Pier")
+	for i in range(32):
+		var z := float(15-i)*12.0
+		cube(Vector3(18,0.075,z-6),Vector3(1.7,0.04,11.7),Color("777d80"))
+		if i%3==0:
+			cube(Vector3(18,0.11,z-6),Vector3(0.07,0.02,2),Color("e9e4d6"))
+	var base := Vector3(23,0,-180)
+	cube(base+Vector3(0,0.35,0),Vector3(3.8,0.7,3.8),Color("8e8c80"))
+	rounded(base+Vector3(0,1.6,0),Vector3(1.4,2.1,0.9),Color("657d70"),world)
+	rounded(base+Vector3(0,2.95,0),Vector3(0.8,0.9,0.8),Color("657d70"),world)
+	cube(base+Vector3(1.15,2.2,0),Vector3(0.09,4,0.09),Color("657d70"))
+	for j in [-1,0,1]:
+		cube(base+Vector3(1.15+j*0.24,4.15,0),Vector3(0.08,0.55,0.08),Color("657d70"))
+	cube(base+Vector3(1.15,3.9,0),Vector3(0.55,0.08,0.08),Color("657d70"))
+	sign_at(base+Vector3(0,4.8,0),"King Neptune - 31st Street")
