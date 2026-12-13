@@ -69,6 +69,10 @@ var facing := Vector3(0,0,-1)
 var map_label: Label
 var map_view: Control
 var yaw := 0.0
+var camera_pitch := 4.8
+var map_zoom := 1.0
+var camera_touches := {}
+var map_touches := {}
 var zoom := 1.0
 var sun_light: DirectionalLight3D
 var sky: Environment
@@ -304,7 +308,7 @@ func make_ui() -> void:
 	camera_row.position = Vector2(750,170)
 	for i in range(3):
 		var b := Button.new()
-		b.text = ["Turn L","Turn R","Zoom"][i]
+		b.text = ["Map -","Map +","Zoom"][i]
 		camera_row.add_child(b)
 		b.pressed.connect(camera_command.bind(i))
 	goal_label = Label.new()
@@ -373,7 +377,7 @@ func _process(dt: float) -> void:
 	personal_car.visible = car_owned and not interior
 	car_button.disabled = interior
 	car_button.text = "Exit car" if driving else ("Enter car" if car_owned else "Buy car $800")
-	var desired := player.position + Vector3(0,4.8,8).rotated(Vector3.UP,yaw)*zoom
+	var desired := player.position + Vector3(0,camera_pitch,8).rotated(Vector3.UP,yaw)*zoom
 	if not interior:
 		for step in range(1,13):
 			var sample := player.position.lerp(desired,float(step)/12.0)
@@ -557,7 +561,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.2-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.3-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -724,39 +728,98 @@ func decorate_city() -> void:
 func _input(event: InputEvent) -> void:
 	if not is_instance_valid(joystick): return
 	if event is InputEventScreenTouch:
-		if event.pressed and stick_id == -1 and joystick.get_global_rect().has_point(event.position):
+		if not event.pressed:
+			camera_touches.erase(event.index)
+			map_touches.erase(event.index)
+			if event.index == stick_id:
+				stick_id = -1
+				direction = Vector2.ZERO
+				knob.position = Vector2(48,48)
+			return
+		if get_viewport().gui_get_hovered_control() is Button or menu.visible: return
+		if stick_id == -1 and joystick.get_global_rect().has_point(event.position):
 			stick_id = event.index
 			move_stick(event.position)
-		elif not event.pressed and event.index == stick_id:
-			stick_id = -1
-			direction = Vector2.ZERO
-			knob.position = Vector2(48,48)
-	elif event is InputEventScreenDrag and event.index == stick_id:
-		move_stick(event.position)
+		elif map_view.get_global_rect().has_point(event.position):
+			map_touches[event.index] = event.position
+		elif Rect2(0,105,740,435).has_point(event.position):
+			camera_touches[event.index] = event.position
+	elif event is InputEventScreenDrag:
+		if event.index == stick_id:
+			move_stick(event.position)
+		elif map_touches.has(event.index):
+			map_zoom = clampf(map_zoom*gesture_ratio(map_touches,event),0.55,4.0)
+			map_view.queue_redraw()
+		elif camera_touches.has(event.index):
+			if camera_touches.size()==2:
+				zoom = clampf(zoom/gesture_ratio(camera_touches,event),0.45,2.0)
+			else:
+				yaw -= event.relative.x*0.008
+				camera_pitch = clampf(camera_pitch+event.relative.y*0.035,2.0,12.0)
+				camera_touches[event.index] = event.position
+
+func gesture_ratio(touches: Dictionary,event: InputEventScreenDrag) -> float:
+	var ratio := 1.0
+	if touches.size()==2:
+		for key in touches:
+			if key==event.index: continue
+			var other: Vector2 = touches[key]
+			var previous: Vector2 = touches[event.index]
+			ratio = maxf(5.0,event.position.distance_to(other))/maxf(5.0,previous.distance_to(other))
+	touches[event.index] = event.position
+	return ratio
+
 func move_stick(p: Vector2) -> void:
 	var offset := (p - joystick.global_position - Vector2(80,80)).limit_length(48)
 	direction = offset / 48.0
 	knob.position = Vector2(48,48) + offset
 
 func camera_command(i: int) -> void:
-	if i==0: yaw -= PI/4
-	elif i==1: yaw += PI/4
+	if i==0: map_zoom = maxf(0.55,map_zoom/1.3)
+	elif i==1: map_zoom = minf(4.0,map_zoom*1.3)
 	else: zoom = 0.72 if zoom > 0.9 else 1.0
+func map_point(p: Vector3) -> Vector2:
+	return Vector2(75,75)+Vector2(p.x-player.position.x,p.z-player.position.z)*map_zoom*1.25
+
+func map_line(a: Vector2,b: Vector2,color: Color,width: float) -> void:
+	var center := Vector2(75,75)
+	var d := b-a
+	var offset := a-center
+	var aa := d.length_squared()
+	if aa<0.001: return
+	var bb := 2.0*offset.dot(d)
+	var cc := offset.length_squared()-65.0*65.0
+	var disc := bb*bb-4.0*aa*cc
+	if disc<0: return
+	var lo := maxf(0.0,(-bb-sqrt(disc))/(2.0*aa))
+	var hi := minf(1.0,(-bb+sqrt(disc))/(2.0*aa))
+	if lo<hi: map_view.draw_line(a+d*lo,a+d*hi,color,width,true)
+
 func draw_map() -> void:
-	map_view.draw_rect(Rect2(0,0,150,150),Color("20343e"))
-	map_view.draw_rect(Rect2(112,4,34,142),Color("438ba7"))
-	for x in [51,72]:
-		map_view.draw_rect(Rect2(x,4,7,142),Color("77838c"))
+	var center := Vector2(75,75)
+	map_view.draw_circle(center,73,Color("142630"))
+	map_view.draw_circle(center,68,Color("30454d"))
+	for x in [0,-14,22]:
+		map_line(map_point(Vector3(x,0,-198)),map_point(Vector3(x,0,186)),Color("70b4c9") if x==22 else Color("c2c9c9"),3.0)
 	for i in range(32):
-		map_view.draw_line(Vector2(5,5+i*4.5),Vector2(108,5+i*4.5),Color("77838c"),1)
-	for p in sites + extra_sites:
-		map_view.draw_circle(Vector2(72+p.x*1.5,75+p.z*0.36),3,Color("e5b95e"))
-	if city == 0:
+		var z := float(15-i)*12.0
+		map_line(map_point(Vector3(-30,0,z)),map_point(Vector3(22,0,z)),Color("81969b"),1.5)
+		var label_pos := map_point(Vector3(-20,0,z))
+		if label_pos.distance_to(center)<51 and (map_zoom>1.4 or i%3==0):
+			map_view.draw_string(ThemeDB.fallback_font,label_pos,str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color.WHITE)
+	for p in sites+extra_sites:
+		var pos := map_point(p)
+		if pos.distance_to(center)<62: map_view.draw_circle(pos,2.8,Color("e5b95e"))
+	if city==0:
 		for i in range(2):
-			var p: Vector3 = local_sites[i]
-			map_view.draw_circle(Vector2(72+p.x*1.5,75+p.z*0.36),4,Color("58d68d") if local_owned[i] else Color("f0a05a"))
-	map_view.draw_circle(Vector2(72+player.position.x*1.5,75+player.position.z*0.36),4,Color.WHITE)
-	map_view.draw_string(ThemeDB.fallback_font,Vector2(7,15),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
+			var pos := map_point(local_sites[i])
+			if pos.distance_to(center)<61: map_view.draw_circle(pos,4,Color("58d68d") if local_owned[i] else Color("f0a05a"))
+	var forward := Vector2(-sin(player.rotation.y),-cos(player.rotation.y))
+	var side := forward.orthogonal()
+	map_view.draw_colored_polygon(PackedVector2Array([center+forward*8,center-forward*5+side*5,center-forward*5-side*5]),Color.WHITE)
+	map_view.draw_arc(center,72,0,TAU,64,Color("a6c6cc"),2,true)
+	map_view.draw_string(ThemeDB.fallback_font,Vector2(70,16),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
+	map_view.draw_string(ThemeDB.fallback_font,Vector2(54,139),"%.1fx" % map_zoom,HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color.WHITE)
 
 func mission_done() -> bool:
 	match claimed:
