@@ -121,6 +121,7 @@ func _ready() -> void:
 		add_child(n)
 		person(n,colors[i%4])
 		walkers.append(n)
+		n.rotation.y = PI if i%2==0 else 0.0
 	for i in range(4):
 		var n := Node3D.new()
 		add_child(n)
@@ -133,6 +134,7 @@ func _ready() -> void:
 			cube(Vector3(x,0.48,-1.01),Vector3(0.22,0.16,0.06),Color("fff0ba"),n)
 			cube(Vector3(x,0.48,1.01),Vector3(0.22,0.16,0.06),Color("bd4545"),n)
 		cars.append(n)
+		n.rotation.y = PI
 	camera = Camera3D.new()
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
@@ -308,7 +310,7 @@ func _process(dt: float) -> void:
 	camera.look_at(player.position + Vector3(0,0.8,0))
 	map_view.queue_redraw()
 	for i in range(walkers.size()):
-		walkers[i].position = Vector3(2.8 if i%2==0 else -2.8,0,fposmod(clock*(0.8+i*0.03)+i*36,372)-192)
+		walkers[i].position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*(0.8+i*0.03)+i*36,372)-192)
 	for i in range(walkers.size()):
 		animate_person(walkers[i],true,clock*7.0+i)
 	for i in range(cars.size()):
@@ -413,7 +415,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V6.3  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V6.4  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -642,16 +644,7 @@ func build_oceanfront() -> void:
 				cube(p+Vector3(-2.8,f*2-0.5,0),Vector3(0.65,0.15,4.8),Color("e0d8c9"))
 			sign_at(p+Vector3(-3,2.8,0),all_names[i])
 			continue
-		cube(p+Vector3(0,1.6,0),Vector3(5.5,3.2,4),colors[i%4])
-		cube(p+Vector3(0,3.3,0),Vector3(5.8,0.3,4.4),Color("354b58"))
-		cube(p+Vector3(0,1.4,2.03),Vector3(4.7,1.8,0.1),Color("9ac8d4"))
-		cube(p+Vector3(0,2.6,2.2),Vector3(5.5,0.35,0.6),Color("f0e3cb"))
-		for side in [-1,1]:
-			cube(p+Vector3(side*2.35,1.4,2.12),Vector3(0.14,2.0,0.18),Color("34454d"))
-		cube(p+Vector3(0,1.1,2.15),Vector3(0.85,2.1,0.14),Color("34454d"))
-		for j in range(6):
-			cube(p+Vector3(-2.25+j*0.9,2.65,2.35),Vector3(0.45,0.18,0.9),colors[i%4])
-		sign_at(p+Vector3(0,4,0),all_names[i])
+		build_retail_facade(p,i,all_names[i])
 
 func street_details() -> void:
 	for i in range(32):
@@ -714,3 +707,30 @@ func coastal_details() -> void:
 		cube(base+Vector3(1.15+j*0.24,4.15,0),Vector3(0.08,0.55,0.08),Color("657d70"))
 	cube(base+Vector3(1.15,3.9,0),Vector3(0.55,0.08,0.08),Color("657d70"))
 	sign_at(base+Vector3(0,4.8,0),"King Neptune - 31st Street")
+
+func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
+	var palette := [Color("e5d8bf"),Color("e8e3d6"),Color("b78c71"),Color("d2c5b0"),Color("c7d1d0"),Color("ead6b6")]
+	var trim := [Color("274b60"),Color("355c55"),Color("813e32"),Color("3e4c55"),Color("24667c"),Color("725440")]
+	var wall: Color = palette[idx%palette.size()]
+	var accent: Color = trim[idx%trim.size()]
+	var h := 3.4 if idx%3!=0 else 4.2
+	var front := -1.0 if p.x>0 else 1.0
+	cube(p+Vector3(0,h/2,0),Vector3(4.8,h,5.0),wall)
+	cube(p+Vector3(0,h,0),Vector3(5.1,0.24,5.2),accent)
+	cube(p+Vector3(front*2.42,1.35,0),Vector3(0.08,2.2,4.5),Color("466b78"))
+	for z in [-2.2,-0.55,0.55,2.2]:
+		cube(p+Vector3(front*2.49,1.35,z),Vector3(0.13,2.3,0.09),accent)
+	cube(p+Vector3(front*2.52,1.05,0),Vector3(0.1,2.1,1.0),Color("263b45"))
+	cube(p+Vector3(front*2.7,2.65,0),Vector3(0.7,0.18,4.8),accent)
+	for j in range(5):
+		cube(p+Vector3(front*2.53,0.65,-1.8+j*0.9),Vector3(0.12,0.45,0.55),palette[(idx+j+2)%palette.size()])
+	var label := Label3D.new()
+	label.text = title
+	label.font_size = 32
+	label.pixel_size = 0.007
+	label.outline_size = 2
+	label.modulate = Color.WHITE
+	label.visibility_range_end = 30
+	world.add_child(label)
+	label.position = p+Vector3(front*2.48,h-0.45,0)
+	label.rotation.y = front*PI/2
