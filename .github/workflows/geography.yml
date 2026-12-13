@@ -1,0 +1,26 @@
+name: Oceanfront geographic dataset
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/import_oceanfront.py'
+      - '.github/workflows/geography.yml'
+permissions:
+  contents: read
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Acquire and validate map
+        run: python tools/import_oceanfront.py
+      - name: Upload geographic data
+        uses: actions/upload-artifact@v4
+        with:
+          name: oceanfront-geography
+          path: data/oceanfront.json
+          if-no-files-found: error
