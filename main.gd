@@ -74,6 +74,12 @@ var first_person := false
 var head_pitch := 0.0
 var head_yaw := 0.0
 var head_tilt := 0.0
+var walk_velocity := Vector3.ZERO
+var stride_phase := 0.0
+var step_timer := 0.0
+var foot_audio: AudioStreamPlayer
+var coast_audio: AudioStreamPlayer
+var smooth_pitch := 0.0
 var map_zoom := 1.4
 var camera_touches := {}
 var map_touches := {}
@@ -158,6 +164,7 @@ func _ready() -> void:
 	world = Node3D.new()
 	add_child(world)
 	build_oceanfront()
+	setup_environment_audio()
 	build_local_storefronts()
 	street_details()
 	coastal_details()
@@ -358,7 +365,10 @@ func _process(dt: float) -> void:
 	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.24 if night else 0.58,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
-	var next := player.position + move.limit_length(1)*minf(dt,0.05)*(13.0 if driving else 5.0)
+	var target_velocity := move.limit_length(1)*(13.0 if driving else 3.2)
+	walk_velocity = walk_velocity.lerp(target_velocity,minf(dt*12.0,1.0))
+	var previous_position := player.position
+	var next := player.position + walk_velocity*minf(dt,0.05)
 	next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
 	if interior:
@@ -373,6 +383,16 @@ func _process(dt: float) -> void:
 			player.position.x = next.x
 		if not travel_blocked(Vector2(player.position.x,next.z)):
 			player.position.z = next.z
+	var distance_walked := previous_position.distance_to(player.position)
+	stride_phase += distance_walked*9.0
+	if is_instance_valid(coast_audio):
+		coast_audio.volume_db = lerpf(coast_audio.volume_db,-17.0 if not interior and player.position.x>17 else -38.0,minf(dt*2.0,1.0))
+	if not driving and distance_walked>0.002:
+		step_timer += distance_walked
+		if step_timer>=0.65:
+			step_timer = 0.0
+			foot_audio.pitch_scale = randf_range(0.88,1.12)
+			foot_audio.play()
 	if v.length() > 0.1:
 		player.rotation.y = atan2(-move.x,-move.z)
 	animate_person(player,v.length()>0.1 and not driving,clock*11.0)
@@ -385,9 +405,10 @@ func _process(dt: float) -> void:
 	if first_person and not driving:
 		player.hide()
 		head_yaw = lerp_angle(head_yaw,yaw,minf(dt*14.0,1.0))
-		var bob := sin(clock*10.0)*0.025*minf(move.length(),1.0)
+		var bob := sin(stride_phase)*0.025*minf(walk_velocity.length()/3.2,1.0)
+		smooth_pitch = lerpf(smooth_pitch,head_pitch,minf(dt*14.0,1.0))
 		camera.position = player.position+Vector3(0,1.62+bob,0)
-		camera.rotation = Vector3(head_pitch,head_yaw,head_tilt)
+		camera.rotation = Vector3(smooth_pitch,head_yaw,head_tilt+sin(stride_phase*0.5)*0.008*minf(walk_velocity.length()/3.2,1.0))
 		head_tilt = lerpf(head_tilt,0.0,minf(dt*8.0,1.0))
 		camera.fov = lerpf(camera.fov,clampf(75.0*zoom,48.0,95.0),minf(dt*10.0,1.0))
 	else:
@@ -577,7 +598,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.8-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.9-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -1788,3 +1809,37 @@ func geo_move_marker(marker: Node3D,camera: Camera3D,footprints: Array[PackedVec
 	var shift := Vector3(step.x,0,step.y)
 	marker.position += shift
 	camera.position += shift
+
+func make_environment_sound(ocean: bool) -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	var count := 88200 if ocean else 3308
+	var bytes := PackedByteArray()
+	bytes.resize(count*2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 824
+	var filtered := 0.0
+	for i in range(count):
+		var t := float(i)/22050.0
+		var noise := rng.randf_range(-1.0,1.0)
+		filtered = lerpf(filtered,noise,0.045 if ocean else 0.24)
+		var envelope := (0.55+0.35*cos(t*TAU/4.0)) if ocean else exp(-t*36.0)*minf(t*220.0,1.0)
+		var sample := int(clampf(filtered*envelope*0.65,-1.0,1.0)*32767.0)
+		bytes.encode_s16(i*2,sample)
+	wav.data = bytes
+	if ocean:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_end = count
+	return wav
+
+func setup_environment_audio() -> void:
+	foot_audio = AudioStreamPlayer.new()
+	foot_audio.stream = make_environment_sound(false)
+	foot_audio.volume_db = -19.0
+	add_child(foot_audio)
+	coast_audio = AudioStreamPlayer.new()
+	coast_audio.stream = make_environment_sound(true)
+	coast_audio.volume_db = -38.0
+	add_child(coast_audio)
+	coast_audio.play()
