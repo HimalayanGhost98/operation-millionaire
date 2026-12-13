@@ -83,6 +83,8 @@ var smooth_pitch := 0.0
 var map_zoom := 1.4
 var camera_touches := {}
 var map_touches := {}
+var map_pinch_start := 0.0
+var map_pinch_zoom := 1.4
 var zoom := 1.0
 var sun_light: DirectionalLight3D
 var sky: Environment
@@ -386,7 +388,7 @@ func _process(dt: float) -> void:
 	var distance_walked := previous_position.distance_to(player.position)
 	stride_phase += distance_walked*9.0
 	if is_instance_valid(coast_audio):
-		coast_audio.volume_db = lerpf(coast_audio.volume_db,-17.0 if not interior and player.position.x>17 else -38.0,minf(dt*2.0,1.0))
+		coast_audio.volume_db = lerpf(coast_audio.volume_db,-22.0 if not interior and player.position.x>17 else -45.0,minf(dt*2.0,1.0))
 	if not driving and distance_walked>0.002:
 		step_timer += distance_walked
 		if step_timer>=0.65:
@@ -598,7 +600,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.9-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.10-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -768,14 +770,20 @@ func _input(event: InputEvent) -> void:
 		if not event.pressed:
 			camera_touches.erase(event.index)
 			map_touches.erase(event.index)
+			map_pinch_start = 0.0
 			if event.index == stick_id:
 				stick_id = -1
 				direction = Vector2.ZERO
 				knob.position = Vector2(48,48)
 			return
 		if menu.visible: return
-		if map_view.get_global_rect().grow(12).has_point(event.position) or (map_touches.size()==1 and event.position.x>745 and event.position.y<170):
+		if map_view.get_global_rect().grow(24).has_point(event.position) or (map_touches.size()==1 and event.position.x>690 and event.position.y<220):
 			map_touches[event.index] = event.position
+			if map_touches.size()==2:
+				var points := map_touches.values()
+				map_pinch_start = maxf(8.0,points[0].distance_to(points[1]))
+				map_pinch_zoom = map_zoom
+			get_viewport().set_input_as_handled()
 			return
 		if get_viewport().gui_get_hovered_control() is Button: return
 		if stick_id == -1 and joystick.get_global_rect().has_point(event.position):
@@ -789,8 +797,14 @@ func _input(event: InputEvent) -> void:
 		if event.index == stick_id:
 			move_stick(event.position)
 		elif map_touches.has(event.index):
-			map_zoom = clampf(map_zoom*gesture_ratio(map_touches,event),0.55,4.0)
+			map_touches[event.index] = event.position
+			if map_touches.size()==2 and map_pinch_start>0.0:
+				var points := map_touches.values()
+				map_zoom = clampf(map_pinch_zoom*points[0].distance_to(points[1])/map_pinch_start,0.55,4.0)
+			elif map_touches.size()==1:
+				map_zoom = clampf(map_zoom*exp(-event.relative.y*0.012),0.55,4.0)
 			map_view.queue_redraw()
+			get_viewport().set_input_as_handled()
 		elif camera_touches.has(event.index):
 			if camera_touches.size()==2:
 				zoom = clampf(zoom/gesture_ratio(camera_touches,event),0.45,2.0)
@@ -1823,8 +1837,8 @@ func make_environment_sound(ocean: bool) -> AudioStreamWAV:
 	for i in range(count):
 		var t := float(i)/22050.0
 		var noise := rng.randf_range(-1.0,1.0)
-		filtered = lerpf(filtered,noise,0.045 if ocean else 0.24)
-		var envelope := (0.55+0.35*cos(t*TAU/4.0)) if ocean else exp(-t*36.0)*minf(t*220.0,1.0)
+		filtered = lerpf(filtered,noise,0.018 if ocean else 0.12)
+		var envelope := (0.45+0.38*cos(t*TAU/4.0)) if ocean else exp(-t*28.0)*minf(t*100.0,1.0)
 		var sample := int(clampf(filtered*envelope*0.65,-1.0,1.0)*32767.0)
 		bytes.encode_s16(i*2,sample)
 	wav.data = bytes
@@ -1836,7 +1850,7 @@ func make_environment_sound(ocean: bool) -> AudioStreamWAV:
 func setup_environment_audio() -> void:
 	foot_audio = AudioStreamPlayer.new()
 	foot_audio.stream = make_environment_sound(false)
-	foot_audio.volume_db = -19.0
+	foot_audio.volume_db = -25.0
 	add_child(foot_audio)
 	coast_audio = AudioStreamPlayer.new()
 	coast_audio.stream = make_environment_sound(true)
