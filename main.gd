@@ -29,6 +29,10 @@ var notice: Label
 var action: Button
 var panel: VBoxContainer
 var direction := Vector2.ZERO
+var joystick: Control
+var knob: Panel
+var stick_id := -1
+var facing := Vector3(0,0,-1)
 var walkers: Array[Node3D] = []
 var cars: Array[Node3D] = []
 var clock := 0.0
@@ -71,10 +75,10 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	world = Node3D.new()
 	add_child(world)
-	cube(Vector3(0,-0.3,0),Vector3(40,0.5,32),Color("91b884"))
-	cube(Vector3(17,-0.02,0),Vector3(6,0.15,32),Color("e9d5a1"))
-	cube(Vector3(24,-0.1,0),Vector3(9,0.2,32),Color("43a9c6"))
-	cube(Vector3(0,0,0),Vector3(4,0.12,32),Color("52616b"))
+	cube(Vector3(0,-0.3,0),Vector3(40,0.5,64),Color("91b884"))
+	cube(Vector3(17,-0.02,0),Vector3(6,0.15,64),Color("e9d5a1"))
+	cube(Vector3(24,-0.1,0),Vector3(9,0.2,64),Color("43a9c6"))
+	cube(Vector3(0,0,0),Vector3(4,0.12,64),Color("52616b"))
 	cube(Vector3(0,0,0),Vector3(32,0.12,4),Color("52616b"))
 	for i in range(-14,15,3):
 		cube(Vector3(i,0.08,0),Vector3(1.3,0.03,0.12),Color.WHITE)
@@ -85,6 +89,7 @@ func _ready() -> void:
 		cube(p+Vector3(0,1.6,0),Vector3(5.5,3,4),colors[i])
 		cube(p+Vector3(0,3.2,0),Vector3(5.9,0.35,4.4),Color("354b58"))
 		cube(p+Vector3(0,0.9,2.03),Vector3(0.9,1.8,0.1),Color("273d49"))
+		cube(p+Vector3(0,2.4,2.35),Vector3(5.5,0.25,0.9),Color("e9d6b1"))
 		for x in [-1.7,1.7]:
 			cube(p+Vector3(x,1.5,2.04),Vector3(1.3,1.1,0.1),Color("b5e6ed"))
 		sign_at(p+Vector3(0,4,0),names[i])
@@ -98,6 +103,17 @@ func _ready() -> void:
 		cube(Vector3(13,0.7,z),Vector3(2,0.15,0.5),Color("855b42"))
 		cube(Vector3(11,1.5,z),Vector3(0.12,3,0.12),Color("394b55"))
 		cube(Vector3(11,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba"))
+	for z in [-24,24]:
+		for x in [-9,9]:
+			var h := 7.0 + absf(float(x))/3.0
+			cube(Vector3(x,h/2,z),Vector3(6,h,7),Color("d8c8b5"))
+			for floor_i in range(1,4):
+				for wx in [-1.8,0,1.8]:
+					cube(Vector3(x+wx,floor_i*2.0,z+3.51),Vector3(1.1,1.2,0.08),Color("49778a"))
+	for z in range(-28,29,4):
+		cube(Vector3(13,0.08,z),Vector3(3,0.12,3.9),Color("c6a780"))
+		cube(Vector3(15,0.65,z),Vector3(0.12,1.3,0.12),Color("eee6d4"))
+		cube(Vector3(15,1.1,z),Vector3(0.12,0.12,4),Color("eee6d4"))
 	room = Node3D.new()
 	add_child(room)
 	cube(Vector3(0,-0.1,0),Vector3(14,0.2,12),Color("e0c8a2"),room)
@@ -125,8 +141,9 @@ func _ready() -> void:
 		cars.append(n)
 	camera = Camera3D.new()
 	add_child(camera)
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 23
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.fov = 68
+	camera.position = player.position + Vector3(0,4,7)
 	camera.current = true
 	load_game()
 	decorate_city()
@@ -148,31 +165,39 @@ func make_ui() -> void:
 	root.add_child(hud)
 	hud.position = Vector2(16,10)
 	hud.add_theme_font_size_override("font_size",22)
-	hud.add_theme_color_override("font_color",Color("142d39"))
+	hud.add_theme_color_override("font_color",Color.WHITE)
+	hud.add_theme_color_override("font_outline_color",Color("142d39"))
+	hud.add_theme_constant_override("outline_size",8)
 	notice = Label.new()
 	root.add_child(notice)
 	notice.position = Vector2(16,43)
-	notice.add_theme_color_override("font_color",Color("142d39"))
-	var pad := GridContainer.new()
-	pad.columns = 3
-	root.add_child(pad)
-	pad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	pad.position = Vector2(15,340)
-	for item in [ ["",Vector2.ZERO],["UP",Vector2(0,-1)],["",Vector2.ZERO],["LEFT",Vector2(-1,0)],["DOWN",Vector2(0,1)],["RIGHT",Vector2(1,0)]]:
-		var b := Button.new()
-		b.text = item[0]
-		b.custom_minimum_size = Vector2(74,64)
-		pad.add_child(b)
-		if item[0] == "":
-			b.disabled = true
-			b.modulate.a = 0
-		else:
-			var v: Vector2 = item[1]
-			b.button_down.connect(func(): direction = v)
-			b.button_up.connect(func(): direction = Vector2.ZERO)
+	notice.add_theme_color_override("font_color",Color.WHITE)
+	notice.add_theme_constant_override("outline_size",6)
+	joystick = Control.new()
+	root.add_child(joystick)
+	joystick.position = Vector2(28,350)
+	joystick.size = Vector2(160,160)
+	joystick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var base := Panel.new()
+	joystick.add_child(base)
+	base.size = Vector2(160,160)
+	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06,0.12,0.18,0.65)
+	style.set_corner_radius_all(80)
+	base.add_theme_stylebox_override("panel",style)
+	knob = Panel.new()
+	joystick.add_child(knob)
+	knob.size = Vector2(64,64)
+	knob.position = Vector2(48,48)
+	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ks := StyleBoxFlat.new()
+	ks.bg_color = Color(0.95,0.78,0.38,0.9)
+	ks.set_corner_radius_all(32)
+	knob.add_theme_stylebox_override("panel",ks)
 	panel = VBoxContainer.new()
 	root.add_child(panel)
-	panel.position = Vector2(740,190)
+	panel.position = Vector2(730,210)
 	action = add_button("Interact",interact)
 	add_button("Price + $5",func(): price += 5; refresh())
 	add_button("Price - $5",func(): price = maxi(15,price-5); refresh())
@@ -182,7 +207,8 @@ func make_ui() -> void:
 	status_line = Label.new()
 	root.add_child(status_line)
 	status_line.position = Vector2(16,72)
-	status_line.add_theme_color_override("font_color",Color("142d39"))
+	status_line.add_theme_color_override("font_color",Color.WHITE)
+	status_line.add_theme_constant_override("outline_size",6)
 	menu = PopupMenu.new()
 	root.add_child(menu)
 	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee"]:
@@ -209,15 +235,19 @@ func _process(dt: float) -> void:
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var next := player.position + Vector3(v.x,0,v.y).limit_length(1)*dt*5
 	next.x = clampf(next.x,-15,15)
-	next.z = clampf(next.z,-14,14)
+	next.z = clampf(next.z,-28,28)
+	if not interior and absf(next.x)>4.5 and absf(next.z)>16.5:
+		next.x = clampf(next.x,-4.5,4.5)
 	var blocked := false
 	for p in sites:
 		if not interior and absf(next.x-p.x)<2.9 and absf(next.z-p.z)<2.2:
 			blocked = true
 	if not blocked:
 		player.position = next
-	camera.position = player.position*0.35 + Vector3(17,23,23)
-	camera.look_at(player.position*0.35)
+	if v.length() > 0.1:
+		player.rotation.y = atan2(-v.x,-v.y)
+	camera.position = camera.position.lerp(player.position + Vector3(0,4.8,8), minf(dt*8,1.0))
+	camera.look_at(player.position + Vector3(0,1.1,-2))
 	for i in range(walkers.size()):
 		walkers[i].position = Vector3(2.8 if i%2==0 else -2.8,0,fposmod(clock*(0.8+i*0.03)+i*3,28)-14)
 	for i in range(cars.size()):
@@ -402,3 +432,20 @@ func decorate_city() -> void:
 	else:
 		cube(Vector3(13,2,12),Vector3(1,4,1),Color("f5eee0"),landmark)
 		cube(Vector3(13,4.2,12),Vector3(1.5,0.5,1.5),Color("b34c48"),landmark)
+
+func _input(event: InputEvent) -> void:
+	if not is_instance_valid(joystick): return
+	if event is InputEventScreenTouch:
+		if event.pressed and stick_id == -1 and joystick.get_global_rect().has_point(event.position):
+			stick_id = event.index
+			move_stick(event.position)
+		elif not event.pressed and event.index == stick_id:
+			stick_id = -1
+			direction = Vector2.ZERO
+			knob.position = Vector2(48,48)
+	elif event is InputEventScreenDrag and event.index == stick_id:
+		move_stick(event.position)
+func move_stick(p: Vector2) -> void:
+	var offset := (p - joystick.global_position - Vector2(80,80)).limit_length(48)
+	direction = offset / 48.0
+	knob.position = Vector2(48,48) + offset
