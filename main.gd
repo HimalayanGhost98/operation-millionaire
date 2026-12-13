@@ -18,6 +18,8 @@ var customer_ready := false
 var last_revenue := 0
 var last_expenses := 0
 var last_sales := 0
+var active_local := -1
+var local_profit := [0,0]
 var local_owned := [false,false]
 var local_stock := [0,0]
 var local_staff := [false,false]
@@ -402,13 +404,13 @@ func _process(dt: float) -> void:
 			shop_customer.rotation.y = atan2(-delta.x,-delta.z)
 		animate_person(shop_customer,moving,clock*9)
 		customer_ready = customer_wait<=0.0 and not moving
-		shop_employee.visible = staff
+		shop_employee.visible = local_staff[active_local] if active_local>=0 else staff
 		upgrade_display.visible = int(shop_levels[city])>0
 		var theme_color: Color = [Color("648e88"),Color("b78c71"),Color("34465d")][int(shop_themes[city])]
 		var wall_mat := theme_wall.material_override as StandardMaterial3D
 		wall_mat.albedo_color = theme_color
 		for j in range(display_items.size()):
-			display_items[j].visible = j<stock
+			display_items[j].visible = j<(int(local_stock[active_local]) if active_local>=0 else stock)
 		var at_exit := player.position.distance_to(Vector3(0,0,4.6)) < 1.4
 		var at_counter := player.position.distance_to(Vector3(4,0,1.8)) < 1.8
 		action.text = "Exit boutique" if at_exit else ("Serve customer" if customer_ready else "Customer browsing...")
@@ -432,10 +434,13 @@ func interact() -> void:
 			menu_action(5)
 			return
 		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or not customer_ready: return
-		if stock > 0:
+		if (int(local_stock[active_local]) if active_local>=0 else stock) > 0:
 			customer_wait = 5.0
 			customer_ready = false
-			stock -= 1
+			if active_local>=0:
+				local_stock[active_local]-=1
+				local_profit[active_local]+=price
+			else: stock -= 1
 			cash += price
 			total_sales += 1
 			notice.text = "Customer served!"
@@ -520,7 +525,9 @@ func end_day(show_message: bool = true) -> void:
 		if local_owned[i]:
 			var local_sold := mini(int(local_stock[i]),maxi(0,int(5*demand)) if local_staff[i] else 0)
 			local_stock[i] -= local_sold
-			cash += local_sold*price-15-(45 if local_staff[i] else 0)
+			var net := local_sold*price-15-(45 if local_staff[i] else 0)
+			cash += net
+			local_profit[i] += net
 			total_sales += local_sold
 	if kiosk_owned:
 		var sold := mini(kiosk_stock, randi_range(2,5))
@@ -534,7 +541,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V7.9.4  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.9.5  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -542,7 +549,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -576,6 +583,7 @@ func load_game() -> void:
 		local_owned = data.get("local_owned",[false,false])
 		local_stock = data.get("local_stock",[0,0])
 		local_staff = data.get("local_staff",[false,false])
+		local_profit = data.get("local_profit",[0,0])
 		driving = false
 		player.show()
 		decorate_city()
@@ -607,6 +615,9 @@ func menu_action(id: int) -> void:
 				cash-=50
 				reputation=mini(50,reputation+5)
 		5:
+			if interior and active_local>=0:
+				leave_local_store()
+				return
 			if not driving and (interior or (owned and nearest()==1)):
 				interior=not interior
 				world.visible=not interior
@@ -1258,10 +1269,14 @@ func manage_local_branch(i: int) -> void:
 		dialog.add_button("Purchase",true,"buy")
 	else:
 		dialog.dialog_text = "Stock: %d | Employee: %s\nDaily operating cost: $%d" % [local_stock[i],"Hired" if local_staff[i] else "None",60 if local_staff[i] else 15]
+		dialog.dialog_text += "\nOperating cash flow: $%d" % local_profit[i]
+		if nearby_local_branch()==i and not driving: dialog.add_button("Enter store",true,"enter")
 		dialog.add_button("Restock 10 - $150",true,"stock")
 		if not local_staff[i]: dialog.add_button("Hire - $300",true,"hire")
 	dialog.custom_action.connect(func(value: StringName):
 		match str(value):
+			"enter":
+				enter_local_store(i)
 			"buy":
 				if not local_owned[i] and cash>=2000+i*500:
 					cash-=2000+i*500
@@ -1272,11 +1287,13 @@ func manage_local_branch(i: int) -> void:
 				if local_owned[i] and cash>=150:
 					cash-=150
 					local_stock[i]+=10
+					local_profit[i]-=150
 				else: notice.text="Insufficient cash."
 			"hire":
 				if local_owned[i] and not local_staff[i] and cash>=300:
 					cash-=300
 					local_staff[i]=true
+					local_profit[i]-=300
 				else: notice.text="Insufficient cash."
 		refresh()
 		save_game()
@@ -1306,3 +1323,25 @@ func build_local_storefronts() -> void:
 		label.outline_size = 4
 		label.visibility_range_end = 35.0
 		local_signs.append(label)
+
+func enter_local_store(i: int) -> void:
+	if driving or interior or nearby_local_branch()!=i or not local_owned[i]: return
+	active_local=i
+	interior=true
+	world.hide()
+	room.show()
+	for n in walkers+cars: n.hide()
+	player.position=Vector3(0,0,3)
+	customer_wait=0.0
+	notice.text="Inside "+str(local_names[i])
+
+func leave_local_store() -> void:
+	var p: Vector3 = local_sites[active_local]
+	active_local=-1
+	interior=false
+	world.show()
+	room.hide()
+	for n in walkers+cars: n.show()
+	player.position=p+Vector3(-4,0,0)
+	refresh()
+	save_game()
