@@ -70,7 +70,7 @@ var map_label: Label
 var map_view: Control
 var yaw := 0.0
 var camera_pitch := 4.8
-var map_zoom := 1.0
+var map_zoom := 1.4
 var camera_touches := {}
 var map_touches := {}
 var zoom := 1.0
@@ -301,7 +301,7 @@ func make_ui() -> void:
 	root.add_child(map_view)
 	map_view.position = Vector2(790,12)
 	map_view.size = Vector2(150,150)
-	map_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_view.mouse_filter = Control.MOUSE_FILTER_STOP
 	map_view.draw.connect(draw_map)
 	var camera_row := HBoxContainer.new()
 	root.add_child(camera_row)
@@ -561,7 +561,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.3-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.4-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -736,7 +736,11 @@ func _input(event: InputEvent) -> void:
 				direction = Vector2.ZERO
 				knob.position = Vector2(48,48)
 			return
-		if get_viewport().gui_get_hovered_control() is Button or menu.visible: return
+		if menu.visible: return
+		if map_view.get_global_rect().grow(12).has_point(event.position) or (map_touches.size()==1 and event.position.x>745 and event.position.y<170):
+			map_touches[event.index] = event.position
+			return
+		if get_viewport().gui_get_hovered_control() is Button: return
 		if stick_id == -1 and joystick.get_global_rect().has_point(event.position):
 			stick_id = event.index
 			move_stick(event.position)
@@ -778,6 +782,7 @@ func camera_command(i: int) -> void:
 	if i==0: map_zoom = maxf(0.55,map_zoom/1.3)
 	elif i==1: map_zoom = minf(4.0,map_zoom*1.3)
 	else: zoom = 0.72 if zoom > 0.9 else 1.0
+	map_view.queue_redraw()
 func map_point(p: Vector3) -> Vector2:
 	return Vector2(75,75)+Vector2(p.x-player.position.x,p.z-player.position.z)*map_zoom*1.25
 
