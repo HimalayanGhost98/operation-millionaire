@@ -372,6 +372,7 @@ func _process(dt: float) -> void:
 		return
 	var idx := nearest()
 	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
+	if idx == 1 and owned: action.text = "Enter boutique"
 	action.disabled = idx<0
 func interact() -> void:
 	if interior:
@@ -400,18 +401,11 @@ func interact() -> void:
 				if cash>=1500:
 					cash-=1500
 					owned=true
-					notice.text="Boutique purchased!"
+					notice.text="Boutique purchased! Tap Enter boutique."
 				else: notice.text="Need $1,500 to buy boutique."
-			elif not staff and cash>=300:
-				cash-=300
-				staff=true
-				notice.text="Employee hired. Daily wage $45."
-			elif stock>0:
-				stock-=1
-				cash+=price
-				total_sales+=1
-				notice.text="Served one customer."
-			else: notice.text="Visit wholesale market for inventory."
+			else:
+				menu_action(5)
+				return
 		2:
 			var cost := int([150,90,120][city])
 			if owned and cash>=cost:
@@ -469,7 +463,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.4  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.4.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
