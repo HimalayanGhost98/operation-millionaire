@@ -529,6 +529,9 @@ func end_day(show_message: bool = true) -> void:
 			inventory[i] -= remote_sales
 			cash += remote_sales*price-15-(45 if employees[i] else 0)
 			total_sales += remote_sales
+			last_sales += remote_sales
+			last_revenue += remote_sales*price
+			last_expenses += 15+(45 if employees[i] else 0)
 	for i in range(2):
 		if local_owned[i]:
 			var local_sold := mini(int(local_stock[i]),maxi(0,int(5*demand)) if local_staff[i] else 0)
@@ -537,21 +540,26 @@ func end_day(show_message: bool = true) -> void:
 			cash += net
 			local_profit[i] += net
 			total_sales += local_sold
+			last_sales += local_sold
+			last_revenue += local_sold*price
+			last_expenses += 15+(45 if local_staff[i] else 0)
 	if kiosk_owned:
 		var sold := mini(kiosk_stock, randi_range(2,5))
 		kiosk_stock -= sold
 		kiosk_sales += sold
 		cash += sold*18-8
-	if show_message: notice.text="Daily sales $%d | Expenses $%d" % [sales*price,expenses]
+		last_revenue += sold*18
+		last_expenses += 8
+	if show_message: notice.text="Daily sales $%d | Expenses $%d" % [last_revenue,last_expenses]
 	refresh()
 	save_game()
 func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.1-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.2-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
-		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
+		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
 	if notice.text.is_empty(): notice.text="Welcome back. Explore the city and grow your empire."
 	update_mission()
@@ -753,7 +761,7 @@ func draw_map() -> void:
 func mission_done() -> bool:
 	match claimed:
 		0: return shifts >= 3
-		1: return owned or branches.has(true)
+		1: return owned or branches.has(true) or local_owned.has(true)
 		2: return total_sales >= 20
 		3: return kiosk_owned
 		4: return kiosk_sales >= 25
