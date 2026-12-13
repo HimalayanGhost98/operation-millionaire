@@ -15,6 +15,10 @@ var branches := [false,false,false]
 var inventory := [0,0,0]
 var employees := [false,false,false]
 var mission := 0
+var kiosk_owned := false
+var kiosk_stock := 0
+var kiosk_sales := 0
+var shifts := 0
 var status_line: Label
 var menu: PopupMenu
 var day: int = 1
@@ -298,7 +302,7 @@ func make_ui() -> void:
 		b.pressed.connect(camera_command.bind(i))
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 func add_button(t: String, cb: Callable) -> Button:
@@ -311,8 +315,9 @@ func add_button(t: String, cb: Callable) -> Button:
 func nearest() -> int:
 	var best := -1
 	var dist := 5.0
-	for i in range(sites.size()):
-		var d := player.position.distance_to(sites[i])
+	var all_sites := sites + extra_sites
+	for i in range(all_sites.size()):
+		var d := player.position.distance_to(all_sites[i])
 		if d < dist:
 			dist = d
 			best = i
@@ -351,7 +356,7 @@ func _process(dt: float) -> void:
 		action.disabled = false
 		return
 	var idx := nearest()
-	action.text = names[idx] if idx>=0 else "Walk near a shop"
+	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
 	action.disabled = idx<0
 func interact() -> void:
 	if interior:
@@ -366,6 +371,7 @@ func interact() -> void:
 		return
 	match nearest():
 		0:
+			shifts += 1
 			cash += 120
 			notice.text = "Cafe shift: earned $120; day advanced."
 			end_day(false)
@@ -394,6 +400,23 @@ func interact() -> void:
 			else: notice.text="Need a boutique and $150."
 		3:
 			end_day()
+		4:
+			shifts += 1
+			cash += 165
+			notice.text = "Logistics shift: earned $165."
+			end_day(false)
+		5:
+			if city != 0:
+				notice.text = "Beach kiosk business is available in Virginia Beach."
+			elif not kiosk_owned and cash >= 900:
+				cash -= 900
+				kiosk_owned = true
+				notice.text = "Beach kiosk purchased!"
+			elif kiosk_owned and cash >= 80:
+				cash -= 80
+				kiosk_stock += 10
+				notice.text = "Kiosk restocked: 10 items."
+			else: notice.text = "Kiosk purchase $900; restock $80."
 	refresh()
 	save_game()
 func end_day(show_message: bool = true) -> void:
@@ -411,18 +434,23 @@ func end_day(show_message: bool = true) -> void:
 			inventory[i] -= remote_sales
 			cash += remote_sales*price-15-(45 if employees[i] else 0)
 			total_sales += remote_sales
+	if kiosk_owned:
+		var sold := mini(kiosk_stock, randi_range(2,5))
+		kiosk_stock -= sold
+		kiosk_sales += sold
+		cash += sold*18-8
 	if show_message: notice.text="Daily sales $%d | Expenses $%d" % [sales*price,expenses]
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V5.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V5.3  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
 	if notice.text.is_empty(): notice.text="Welcome back. Explore the city and grow your empire."
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -442,6 +470,10 @@ func load_game() -> void:
 		total_sales=int(data.get("total_sales",0))
 		rival=int(data.get("rival",20))
 		reputation=int(data.get("reputation",0))
+		kiosk_owned=bool(data.get("kiosk_owned",false))
+		kiosk_stock=int(data.get("kiosk_stock",0))
+		kiosk_sales=int(data.get("kiosk_sales",0))
+		shifts=int(data.get("shifts",0))
 		decorate_city()
 func open_menu() -> void:
 	direction = Vector2.ZERO
@@ -494,6 +526,8 @@ func menu_action(id: int) -> void:
 			price += 5
 		13:
 			price = maxi(15,price-5)
+		14:
+			notice.text = "Kiosk: %s | Stock %d | Sold %d" % ["Owned" if kiosk_owned else "Not owned",kiosk_stock,kiosk_sales]
 	refresh()
 	save_game()
 func travel(target: int) -> void:
