@@ -9,6 +9,9 @@ var reputation := 0
 var interior := false
 var world: Node3D
 var room: Node3D
+var room_obstacles: Array[Rect2] = []
+var shop_customer: Node3D
+var customer_wait := 0.0
 var city_names := ["Virginia Beach", "Kathmandu", "Manila"]
 var city_coords := [Vector2(36.852,-75.977),Vector2(27.7172,85.324),Vector2(14.5995,120.9842)]
 var branches := [false,false,false]
@@ -130,6 +133,7 @@ func _ready() -> void:
 		for j in range(4):
 			cube(Vector3(x-0.9+j*0.6,1.35,-2),Vector3(0.4,0.3,0.6),colors[j],room)
 	cube(Vector3(4,0.6,3),Vector3(3,1.2,1),Color("355e65"),room)
+	build_shop_details()
 	room.hide()
 	player = Node3D.new()
 	add_child(player)
@@ -318,7 +322,12 @@ func _process(dt: float) -> void:
 	next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
 	if interior:
-		player.position = next
+		next.x = clampf(next.x,-6,6)
+		next.z = clampf(next.z,-5,5)
+		if not room_blocked(Vector2(next.x,player.position.z)):
+			player.position.x = next.x
+		if not room_blocked(Vector2(player.position.x,next.z)):
+			player.position.z = next.z
 	else:
 		if not blocked_at(Vector2(next.x,player.position.z)):
 			player.position.x = next.x
@@ -354,15 +363,24 @@ func _process(dt: float) -> void:
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
-		action.text = "Serve customer"
-		action.disabled = false
+		customer_wait = maxf(0.0,customer_wait-dt)
+		shop_customer.visible = customer_wait <= 0.0
+		var at_exit := player.position.distance_to(Vector3(0,0,4.6)) < 1.4
+		var at_counter := player.position.distance_to(Vector3(4,0,1.8)) < 1.8
+		action.text = "Exit boutique" if at_exit else ("Serve customer" if customer_wait<=0.0 else "Customer arriving...")
+		action.disabled = not at_exit and (not at_counter or customer_wait>0.0)
 		return
 	var idx := nearest()
 	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
 	action.disabled = idx<0
 func interact() -> void:
 	if interior:
+		if player.position.distance_to(Vector3(0,0,4.6)) < 1.4:
+			menu_action(5)
+			return
+		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or customer_wait>0.0: return
 		if stock > 0:
+			customer_wait = 5.0
 			stock -= 1
 			cash += price
 			total_sales += 1
@@ -451,7 +469,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.3  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.4  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -910,3 +928,42 @@ func import_save_dialog() -> void:
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered()
+
+func room_blocked(p: Vector2) -> bool:
+	for rect in room_obstacles:
+		if rect.has_point(p): return true
+	return false
+
+func shop_label(p: Vector3, value: String) -> void:
+	var label := Label3D.new()
+	label.text = value
+	label.font_size = 36
+	label.pixel_size = 0.012
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	room.add_child(label)
+	label.position = p
+
+func build_shop_details() -> void:
+	for x in [-4,0,4]:
+		room_obstacles.append(Rect2(x-1.5,-2.75,3,1.5))
+		for side in [-1,1]:
+			cube(Vector3(x+side*1.05,1.45,-2),Vector3(0.08,1.3,0.08),Color("424b52"),room)
+		cube(Vector3(x,2.08,-2),Vector3(2.2,0.08,0.08),Color("424b52"),room)
+		for j in range(5):
+			var px := float(x)-0.8+j*0.4
+			cube(Vector3(px,1.75,-2),Vector3(0.30,0.46,0.09),colors[j%4],room)
+			cube(Vector3(px,1.84,-2),Vector3(0.39,0.16,0.10),colors[j%4],room)
+	for x in [-6.8,6.8]:
+		cube(Vector3(x,1.5,0),Vector3(0.2,3,12),Color("e5d8bf"),room)
+		cube(Vector3(x*0.95,0.55,-4),Vector3(0.5,1.1,2.5),Color("91694d"),room)
+	room_obstacles.append(Rect2(2.25,2.25,3.5,1.5))
+	cube(Vector3(4,1.3,3),Vector3(0.55,0.25,0.4),Color("292c30"),room)
+	cube(Vector3(4,1.5,3.1),Vector3(0.48,0.32,0.08),Color("668e9f"),room)
+	shop_label(Vector3(4,2.1,3),"CHECKOUT")
+	shop_label(Vector3(0,2.6,-5.7),"YOUR BOUTIQUE")
+	shop_label(Vector3(0,1.6,5.1),"EXIT")
+	cube(Vector3(0,0.02,4.6),Vector3(2.2,0.04,1.2),Color("648e88"),room)
+	shop_customer = Node3D.new()
+	room.add_child(shop_customer)
+	person(shop_customer,Color("b78c71"))
+	shop_customer.position = Vector3(5.7,0,0.7)
