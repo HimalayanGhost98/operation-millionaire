@@ -15,6 +15,10 @@ var customer_wait := 0.0
 var shop_employee: Node3D
 var display_items: Array[Node3D] = []
 var customer_ready := false
+var personal_car: Node3D
+var driving := false
+var car_owned := false
+var car_button: Button
 var shop_levels := [0,0,0]
 var shop_themes := [0,0,0]
 var upgrade_display: Node3D
@@ -146,6 +150,7 @@ func _ready() -> void:
 	add_child(player)
 	player.position = Vector3(-4,0,0)
 	custom_player(player)
+	build_personal_car()
 	for i in range(10):
 		var n := Node3D.new()
 		add_child(n)
@@ -298,6 +303,7 @@ func make_ui() -> void:
 	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
+	car_button = add_button("Buy car $800",toggle_car)
 func add_button(t: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = t
@@ -325,7 +331,7 @@ func _process(dt: float) -> void:
 	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.24 if night else 0.58,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
-	var next := player.position + move.limit_length(1)*dt*5
+	var next := player.position + move.limit_length(1)*dt*(13.0 if driving else 5.0)
 	next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
 	if interior:
@@ -336,13 +342,19 @@ func _process(dt: float) -> void:
 		if not room_blocked(Vector2(player.position.x,next.z)):
 			player.position.z = next.z
 	else:
-		if not blocked_at(Vector2(next.x,player.position.z)):
+		if not travel_blocked(Vector2(next.x,player.position.z)):
 			player.position.x = next.x
-		if not blocked_at(Vector2(player.position.x,next.z)):
+		if not travel_blocked(Vector2(player.position.x,next.z)):
 			player.position.z = next.z
 	if v.length() > 0.1:
 		player.rotation.y = atan2(-move.x,-move.z)
-	animate_person(player,v.length()>0.1,clock*11.0)
+	animate_person(player,v.length()>0.1 and not driving,clock*11.0)
+	if driving:
+		personal_car.position = player.position
+		personal_car.rotation.y = player.rotation.y
+	personal_car.visible = car_owned and not interior
+	car_button.disabled = interior
+	car_button.text = "Exit car" if driving else ("Enter car" if car_owned else "Buy car $800")
 	var desired := player.position + Vector3(0,4.8,8).rotated(Vector3.UP,yaw)*zoom
 	if not interior:
 		for step in range(1,13):
@@ -394,8 +406,11 @@ func _process(dt: float) -> void:
 	var idx := nearest()
 	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
 	if idx == 1 and owned: action.text = "Enter boutique"
-	action.disabled = idx<0
+	action.disabled = idx<0 or driving
 func interact() -> void:
+	if driving:
+		notice.text = "Exit your car first."
+		return
 	if interior:
 		if player.position.distance_to(Vector3(0,0,4.6)) < 1.4:
 			menu_action(5)
@@ -486,7 +501,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.6  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.7  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -494,7 +509,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -521,6 +536,9 @@ func load_game() -> void:
 		claimed=int(data.get("claimed",0))
 		shop_levels = safe_shop_values(data.get("shop_levels",[]))
 		shop_themes = safe_shop_values(data.get("shop_themes",[]))
+		car_owned = bool(data.get("car_owned",false))
+		driving = false
+		player.show()
 		decorate_city()
 func open_menu() -> void:
 	direction = Vector2.ZERO
@@ -550,7 +568,7 @@ func menu_action(id: int) -> void:
 				cash-=50
 				reputation=mini(50,reputation+5)
 		5:
-			if interior or (owned and nearest()==1):
+			if not driving and (interior or (owned and nearest()==1)):
 				interior=not interior
 				world.visible=not interior
 				room.visible=interior
@@ -597,7 +615,7 @@ func menu_action(id: int) -> void:
 	save_game()
 func travel(target: int) -> void:
 	if target==city: return
-	if interior or cash<250:
+	if interior or driving or cash<250:
 		notice.text="Exit the store and have $250 to travel."
 		return
 	cash-=250
@@ -1035,3 +1053,58 @@ func upgrade_boutique() -> void:
 	cash -= cost
 	shop_levels[city] = level+1
 	notice.text = "Boutique level %d: up to %d extra daily sales." % [level+1,(level+1)*2]
+
+func travel_blocked(p: Vector2) -> bool:
+	if not driving: return blocked_at(p)
+	if p.x < -16.0 or p.x > 2.0: return true
+	var on_avenue := absf(p.x)<1.8 or absf(p.x+14.0)<1.8
+	var on_cross := absf(p.y-roundf(p.y/12.0)*12.0)<0.95
+	if not on_avenue and not on_cross: return true
+	for offset in [Vector2.ZERO,Vector2(0.65,0),Vector2(-0.65,0),Vector2(0,0.65),Vector2(0,-0.65)]:
+		if blocked_at(p+offset): return true
+	return false
+
+func build_personal_car() -> void:
+	personal_car = Node3D.new()
+	add_child(personal_car)
+	personal_car.position = Vector3(0,0,0)
+	cube(Vector3(0,0.45,0),Vector3(1.25,0.55,2.5),Color("34465d"),personal_car)
+	cube(Vector3(0,0.88,0.12),Vector3(1.05,0.42,1.2),Color("668e9f"),personal_car)
+	cube(Vector3(0,1.10,0.12),Vector3(1.08,0.10,1.18),Color("34465d"),personal_car)
+	for side in [-1,1]:
+		for z in [-0.78,0.78]:
+			rounded(Vector3(side*0.62,0.27,z),Vector3(0.24,0.48,0.48),Color("292c30"),personal_car)
+		cube(Vector3(side*0.43,0.5,-1.26),Vector3(0.25,0.16,0.05),Color("fff1ba"),personal_car)
+		cube(Vector3(side*0.43,0.5,1.26),Vector3(0.25,0.16,0.05),Color("b84a43"),personal_car)
+	personal_car.hide()
+
+func toggle_car() -> void:
+	if interior: return
+	if driving:
+		for offset in [Vector3(2,0,0),Vector3(-2,0,0),Vector3(0,0,2),Vector3(0,0,-2)]:
+			var p := personal_car.position+offset
+			if not blocked_at(Vector2(p.x,p.z)):
+				driving = false
+				player.position = p
+				player.show()
+				notice.text = "Car parked."
+				return
+		notice.text = "No space to exit here."
+		return
+	if not car_owned:
+		if cash<800:
+			notice.text = "Need $800 to purchase a car."
+			return
+		cash-=800
+		car_owned = true
+		refresh()
+		save_game()
+		notice.text = "Car purchased. Approach the car at 16th Street."
+		return
+	if player.position.distance_to(personal_car.position)>4.0:
+		notice.text = "Walk near your parked car."
+		return
+	player.position = personal_car.position
+	driving = true
+	player.hide()
+	notice.text = "Use joystick to drive along Atlantic or Pacific Avenue."
