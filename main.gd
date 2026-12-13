@@ -577,7 +577,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.7-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.8-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -1068,21 +1068,39 @@ func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 	var front := -1.0 if p.x>0 else 1.0
 	cube(p+Vector3(0,h/2,0),Vector3(4.8,h,5.0),wall)
 	cube(p+Vector3(0,h,0),Vector3(5.1,0.24,5.2),accent)
-	cube(p+Vector3(front*2.42,1.35,0),Vector3(0.08,2.2,4.5),Color("466b78"))
-	for z in [-2.2,-0.55,0.55,2.2]:
-		cube(p+Vector3(front*2.49,1.35,z),Vector3(0.13,2.3,0.09),accent)
-	cube(p+Vector3(front*2.52,1.05,0),Vector3(0.1,2.1,1.0),Color("263b45"))
-	cube(p+Vector3(front*2.7,2.65,0),Vector3(0.7,0.18,4.8),accent)
-	for j in range(5):
-		cube(p+Vector3(front*2.53,0.65,-1.8+j*0.9),Vector3(0.12,0.45,0.55),palette[(idx+j+2)%palette.size()])
-	for j in range(6):
-		var stripe := cube(p+Vector3(front*2.73,2.68,-2.0+j*0.8),Vector3(0.76,0.06,0.38),wall)
-		stripe.visibility_range_end = 35.0
+	var glass := Color("395967")
+	var style := idx%3
+	cube(p+Vector3(front*2.43,h-0.45,0),Vector3(0.15,0.76,4.85),accent)
+	cube(p+Vector3(front*2.46,0.22,0),Vector3(0.18,0.44,4.8),accent.darkened(0.15))
+	for side in [-1,1]:
+		var z := float(side)*1.43
+		cube(p+Vector3(front*2.43,1.45,z),Vector3(0.09,1.95,1.72),glass)
+		cube(p+Vector3(front*2.5,0.5,z),Vector3(0.24,0.12,1.85),wall)
+		for edge in [-1,1]:
+			cube(p+Vector3(front*2.5,1.45,z+edge*0.86),Vector3(0.13,2.0,0.075),accent)
+		cube(p+Vector3(front*2.5,1.45,z),Vector3(0.13,2.0,0.055),accent)
+		cube(p+Vector3(front*2.5,2.42,z),Vector3(0.13,0.08,1.8),accent)
+		for j in range(3):
+			var display := cube(p+Vector3(front*2.49,0.8,z-0.48+j*0.48),Vector3(0.035,0.42,0.32),palette[(idx+j+2)%palette.size()])
+			display.visibility_range_end = 20.0
+	cube(p+Vector3(front*2.48,1.12,0),Vector3(0.12,2.24,1.08),accent.darkened(0.3))
+	cube(p+Vector3(front*2.55,1.42,0),Vector3(0.045,1.5,0.86),glass)
+	cube(p+Vector3(front*2.58,1.05,0.38),Vector3(0.12,0.28,0.065),Color("d4b477"))
+	cube(p+Vector3(front*2.66,0.11,0),Vector3(0.5,0.18,1.3),Color("aaa79c"))
+	if style==0:
+		for j in range(10):
+			var awning := cube(p+Vector3(front*2.78,2.68,-2.16+j*0.48),Vector3(0.92,0.08,0.48),accent if j%2==0 else wall)
+			awning.rotation.z = -front*0.23
+	elif style==1:
+		cube(p+Vector3(front*2.73,2.68,0),Vector3(0.8,0.18,4.8),accent)
+		for z in [-1.9,1.9]:
+			cube(p+Vector3(front*2.74,2.49,z),Vector3(0.65,0.1,0.1),Color("394b55"))
+	else:
+		for z in [-2.25,2.25]:
+			cube(p+Vector3(front*2.5,1.45,z),Vector3(0.25,2.9,0.24),wall.lightened(0.15))
+		cube(p+Vector3(front*2.55,2.65,0),Vector3(0.35,0.18,4.85),wall.lightened(0.15))
 	for z in [-2.15,2.15]:
-		var column := cube(p+Vector3(front*2.53,1.45,z),Vector3(0.2,2.9,0.18),accent)
-		column.visibility_range_end = 35.0
-	var handle := cube(p+Vector3(front*2.59,1.05,0.35),Vector3(0.12,0.3,0.07),Color("d4b477"))
-	handle.visibility_range_end = 18.0
+		cube(p+Vector3(front*2.6,2.8,z),Vector3(0.18,0.24,0.18),Color("fff1ba"))
 	var label := Label3D.new()
 	label.text = title
 	label.font_size = 32
@@ -1091,7 +1109,7 @@ func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 	label.modulate = Color.WHITE
 	label.visibility_range_end = 30
 	world.add_child(label)
-	label.position = p+Vector3(front*2.48,h-0.45,0)
+	label.position = p+Vector3(front*2.53,h-0.45,0)
 	label.rotation.y = front*PI/2
 
 func blocked_at(p: Vector2) -> bool:
