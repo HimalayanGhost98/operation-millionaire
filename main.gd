@@ -21,6 +21,8 @@ var last_sales := 0
 var local_owned := [false,false]
 var local_stock := [0,0]
 var local_staff := [false,false]
+var local_sites := [Vector3(8,0,-54),Vector3(8,0,-150)]
+var local_signs: Array[Label3D] = []
 var local_names := ["Atlantic 20th Street boutique","Atlantic 28th Street boutique"]
 var personal_car: Node3D
 var driving := false
@@ -140,6 +142,7 @@ func _ready() -> void:
 	world = Node3D.new()
 	add_child(world)
 	build_oceanfront()
+	build_local_storefronts()
 	street_details()
 	coastal_details()
 	room = Node3D.new()
@@ -411,6 +414,11 @@ func _process(dt: float) -> void:
 		action.text = "Exit boutique" if at_exit else ("Serve customer" if customer_ready else "Customer browsing...")
 		action.disabled = not at_exit and (not at_counter or not customer_ready)
 		return
+	var local_idx := nearby_local_branch()
+	if local_idx >= 0:
+		action.text = "Manage branch" if local_owned[local_idx] else "Buy branch $%d" % (2000+local_idx*500)
+		action.disabled = driving
+		return
 	var idx := nearest()
 	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
 	if idx == 1 and owned: action.text = "Enter boutique"
@@ -434,6 +442,10 @@ func interact() -> void:
 		else: notice.text = "Out of stock. Restock from menu."
 		refresh()
 		save_game()
+		return
+	var local_idx := nearby_local_branch()
+	if local_idx >= 0:
+		manage_local_branch(local_idx)
 		return
 	match nearest():
 		0:
@@ -519,7 +531,10 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.9.3  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	for i in range(local_signs.size()):
+		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
+		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
+	hud.text="V7.9.4  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -703,6 +718,10 @@ func draw_map() -> void:
 		map_view.draw_line(Vector2(5,5+i*4.5),Vector2(108,5+i*4.5),Color("77838c"),1)
 	for p in sites + extra_sites:
 		map_view.draw_circle(Vector2(72+p.x*1.5,75+p.z*0.36),3,Color("e5b95e"))
+	if city == 0:
+		for i in range(2):
+			var p: Vector3 = local_sites[i]
+			map_view.draw_circle(Vector2(72+p.x*1.5,75+p.z*0.36),4,Color("58d68d") if local_owned[i] else Color("f0a05a"))
 	map_view.draw_circle(Vector2(72+player.position.x*1.5,75+player.position.z*0.36),4,Color.WHITE)
 	map_view.draw_string(ThemeDB.fallback_font,Vector2(7,15),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
 
@@ -754,7 +773,7 @@ func build_oceanfront() -> void:
 		for x in [-25,-7,8,15]:
 			var p := Vector3(x,0,z-6)
 			var skip := false
-			for site in sites+extra_sites:
+			for site in sites+extra_sites+local_sites:
 				if p.distance_to(site)<8.0: skip = true
 			if skip: continue
 			obstacles.append(Rect2(p.x-2.8,p.z-3.8,5.6,7.6))
@@ -1266,3 +1285,24 @@ func manage_local_branch(i: int) -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(520,200))
+
+func nearby_local_branch() -> int:
+	if city != 0 or interior: return -1
+	for i in range(2):
+		if player.position.distance_to(local_sites[i])<5.0: return i
+	return -1
+
+func build_local_storefronts() -> void:
+	for i in range(2):
+		var p: Vector3 = local_sites[i]
+		obstacles.append(Rect2(p.x-2.8,p.z-2.8,5.6,5.6))
+		build_retail_facade(p,26+i,local_names[i])
+		var label := Label3D.new()
+		world.add_child(label)
+		label.position = p+Vector3(-2.9,3.9,0)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 36
+		label.pixel_size = 0.009
+		label.outline_size = 4
+		label.visibility_range_end = 35.0
+		local_signs.append(label)
