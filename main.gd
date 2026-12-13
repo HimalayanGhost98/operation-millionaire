@@ -22,6 +22,8 @@ var active_local := -1
 var detail_elapsed := 0.0
 var local_profit := [0,0]
 var ventures := [false,false,false]
+var venture_sites := [Vector3(8,0,66),Vector3(15,0,-78),Vector3(8,0,-174)]
+var venture_signs: Array[Label3D] = []
 var venture_stock := [0,0,0]
 var venture_staff := [false,false,false]
 var venture_profit := [0,0,0]
@@ -177,6 +179,7 @@ func _ready() -> void:
 	build_oceanfront()
 	setup_environment_audio()
 	build_local_storefronts()
+	build_venture_sites()
 	street_details()
 	coastal_details()
 	room = Node3D.new()
@@ -483,6 +486,11 @@ func _process(dt: float) -> void:
 		action.text = "Exit boutique" if at_exit else ("Serve customer" if customer_ready else "Customer browsing...")
 		action.disabled = not at_exit and (not at_counter or not customer_ready)
 		return
+	var venture_idx := nearby_venture()
+	if venture_idx>=0:
+		action.text = "Manage "+str(VENTURE_NAMES[venture_idx]) if ventures[venture_idx] else "Buy "+str(VENTURE_NAMES[venture_idx])
+		action.disabled = driving
+		return
 	var local_idx := nearby_local_branch()
 	if local_idx >= 0:
 		action.text = "Manage branch" if local_owned[local_idx] else "Buy branch $%d" % (2000+local_idx*500)
@@ -514,6 +522,10 @@ func interact() -> void:
 		else: notice.text = "Out of stock. Restock from menu."
 		refresh()
 		save_game()
+		return
+	var venture_idx := nearby_venture()
+	if venture_idx>=0:
+		manage_venture(venture_idx)
 		return
 	var local_idx := nearby_local_branch()
 	if local_idx >= 0:
@@ -624,10 +636,13 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
+	for i in range(venture_signs.size()):
+		venture_signs[i].text = str(VENTURE_NAMES[i]) + (" | OWNED" if ventures[i] else " | $%d" % VENTURE_COST[i])
+		venture_signs[i].modulate = Color("58d68d") if ventures[i] else Color("f0a05a")
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.6.0-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.6.1-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -910,6 +925,11 @@ func draw_map() -> void:
 		for i in range(2):
 			var pos := map_point(local_sites[i])
 			if pos.distance_to(center)<61: map_view.draw_circle(pos,4,Color("58d68d") if local_owned[i] else Color("f0a05a"))
+	if city==0:
+		for i in range(3):
+			var marker := map_point(venture_sites[i])
+			if marker.distance_to(center)<61:
+				map_view.draw_circle(marker,4,Color("58d68d") if ventures[i] else Color("c79cf0"))
 	var forward := Vector2(-sin(player.rotation.y),-cos(player.rotation.y))
 	var side := forward.orthogonal()
 	map_view.draw_colored_polygon(PackedVector2Array([center+forward*8,center-forward*5+side*5,center-forward*5-side*5]),Color.WHITE)
@@ -968,7 +988,7 @@ func build_oceanfront() -> void:
 		for x in [-25,-7,8,15]:
 			var p := Vector3(x,0,z-6)
 			var skip := false
-			for site in sites+extra_sites+local_sites:
+			for site in sites+extra_sites+local_sites+venture_sites:
 				if p.distance_to(site)<8.0: skip = true
 			if skip: continue
 			obstacles.append(Rect2(p.x-2.8,p.z-3.8,5.6,7.6))
@@ -1919,7 +1939,7 @@ func venture_picker() -> void:
 	var dialog := AcceptDialog.new()
 	add_child(dialog)
 	dialog.title = "New industries"
-	dialog.dialog_text = "Diversify your empire. Hire staff and buy supplies to generate daily revenue."
+	dialog.dialog_text = "Visit the coffee shop near 10th, bike rental near 22nd, or food truck near 30th Street. Purple map dots mark available ventures."
 	for i in range(3):
 		dialog.add_button(str(VENTURE_NAMES[i])+(" - Manage" if ventures[i] else " $%d" % VENTURE_COST[i]),true,str(i))
 	dialog.custom_action.connect(func(value: StringName):
@@ -1964,3 +1984,46 @@ func manage_venture(i: int) -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(520,250))
+
+func nearby_venture() -> int:
+	if city!=0 or interior: return -1
+	for i in range(3):
+		if player.position.distance_to(venture_sites[i])<5.0: return i
+	return -1
+
+func build_venture_sites() -> void:
+	for i in range(3):
+		var p: Vector3 = venture_sites[i]
+		if i==0:
+			build_retail_facade(p,27,"COASTAL COFFEE")
+			obstacles.append(Rect2(p.x-2.8,p.z-2.8,5.6,5.6))
+			for j in range(2):
+				cube(p+Vector3(-3.4,0.75,-1.4+j*2.8),Vector3(0.9,0.12,0.9),Color("9d8264"))
+				cube(p+Vector3(-3.4,0.35,-1.4+j*2.8),Vector3(0.15,0.7,0.15),Color("34465d"))
+		elif i==1:
+			build_retail_facade(p,28,"BOARDWALK BIKE RENTALS")
+			obstacles.append(Rect2(p.x-2.8,p.z-2.8,5.6,5.6))
+			for j in range(4):
+				var q := p+Vector3(-3.1,0,-1.8+j*1.2)
+				for offset in [-0.38,0.38]:
+					rounded(q+Vector3(0,0.35,offset),Vector3(0.12,0.68,0.68),Color("26333d"),world)
+				cube(q+Vector3(0,0.52,0),Vector3(0.12,0.12,0.85),Color("58a6a0"))
+				cube(q+Vector3(0,0.78,0.32),Vector3(0.45,0.07,0.08),Color("34465d"))
+		else:
+			cube(p+Vector3(0,1.35,0),Vector3(2.6,2.3,4.8),Color("d9b16b"))
+			cube(p+Vector3(0,1.1,2.8),Vector3(2.5,1.8,1.4),Color("eee6d6"))
+			cube(p+Vector3(-1.32,1.65,-0.5),Vector3(0.06,0.9,2.1),Color("34465d"))
+			cube(p+Vector3(-1.6,1.1,-0.5),Vector3(0.6,0.1,2.2),Color("9d8264"))
+			for x in [-1.15,1.15]:
+				for z in [-1.6,2.1]:
+					rounded(p+Vector3(x,0.42,z),Vector3(0.38,0.8,0.8),Color("26333d"),world)
+			obstacles.append(Rect2(p.x-1.4,p.z-2.5,2.8,6.1))
+		var label := Label3D.new()
+		world.add_child(label)
+		label.position = p+Vector3(-2.9,3.9,0)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 36
+		label.pixel_size = 0.009
+		label.outline_size = 4
+		label.visibility_range_end = 35.0
+		venture_signs.append(label)
