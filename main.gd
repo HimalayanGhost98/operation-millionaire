@@ -63,6 +63,7 @@ func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> M
 	m.mesh = b
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
+	mat.roughness = 0.88
 	m.material_override = mat
 	if parent == null: parent = world if is_instance_valid(world) else self
 	parent.add_child(m)
@@ -86,18 +87,19 @@ func _ready() -> void:
 	env.environment.background_color = Color("9bd5e8")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color.WHITE
-	env.environment.ambient_light_energy = 0.42
+	env.environment.ambient_light_energy = 0.32
 	add_child(env)
 	sky = env.environment
 	var sun := DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
-	sun.light_energy = 0.72
+	sun.light_energy = 0.62
 	sun_light = sun
 	world = Node3D.new()
 	add_child(world)
 	build_oceanfront()
+	street_details()
 	room = Node3D.new()
 	add_child(room)
 	cube(Vector3(0,-0.1,0),Vector3(14,0.2,12),Color("e0c8a2"),room)
@@ -281,7 +283,7 @@ func nearest() -> int:
 func _process(dt: float) -> void:
 	clock += dt
 	var night := night_override or fposmod(clock,180.0)>135.0
-	sun_light.light_energy = lerpf(sun_light.light_energy,0.12 if night else 0.72,minf(dt,1.0))
+	sun_light.light_energy = lerpf(sun_light.light_energy,0.12 if night else 0.62,minf(dt,1.0))
 	sky.background_color = sky.background_color.lerp(Color("263c60") if night else Color("9bd5e8"),minf(dt,1.0))
 	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.24 if night else 0.42,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
@@ -407,7 +409,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V6.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V6.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -646,3 +648,37 @@ func build_oceanfront() -> void:
 		for j in range(6):
 			cube(p+Vector3(-2.25+j*0.9,2.65,2.35),Vector3(0.45,0.18,0.9),colors[i%4])
 		sign_at(p+Vector3(0,4,0),all_names[i])
+
+func street_details() -> void:
+	for i in range(32):
+		var z := float(15-i)*12.0
+		for x in [0,-14]:
+			for j in range(5):
+				cube(Vector3(x-2+j,0.085,z+1.9),Vector3(0.48,0.02,1.0),Color("ddd9ce"))
+			cube(Vector3(x-3.1,0.1,z-6),Vector3(0.24,0.18,8.0),Color("bdb6a7"))
+			cube(Vector3(x+3.1,0.1,z-6),Vector3(0.24,0.18,8.0),Color("bdb6a7"))
+		if i%2==0:
+			var p := Vector3(25,0,z-5)
+			cube(p+Vector3(0,0.75,0),Vector3(0.16,1.5,0.16),Color("775c43"))
+			rounded(p+Vector3(0,1.9,0),Vector3(1.6,1.6,1.6),Color("527b49"),world)
+			cube(Vector3(21,0.45,z-4),Vector3(1.7,0.16,0.55),Color("987655"))
+			for x in [20.4,21.6]:
+				cube(Vector3(x,0.22,z-4),Vector3(0.12,0.45,0.45),Color("46515a"))
+		if i%4==0:
+			var p := Vector3(30,0,z-5)
+			cube(p+Vector3(0,0.8,0),Vector3(0.08,1.6,0.08),Color("e6ded0"))
+			var canopy := MeshInstance3D.new()
+			var cone := CylinderMesh.new()
+			cone.top_radius = 0.08
+			cone.bottom_radius = 1.15
+			cone.height = 0.45
+			cone.radial_segments = 12
+			canopy.mesh = cone
+			var material := StandardMaterial3D.new()
+			material.albedo_color = colors[i%4]
+			canopy.material_override = material
+			world.add_child(canopy)
+			canopy.position = p+Vector3(0,1.65,0)
+	for i in range(100):
+		var z := -204.0+i*4.0
+		cube(Vector3(22,0.11,z),Vector3(4.8,0.025,0.045),Color("9e8c76"))
