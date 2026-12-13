@@ -6,7 +6,7 @@ on:
       - 'tools/import_oceanfront.py'
       - '.github/workflows/geography.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   import:
     runs-on: ubuntu-latest
@@ -18,6 +18,15 @@ jobs:
           python-version: '3.12'
       - name: Acquire and validate map
         run: python tools/import_oceanfront.py
+      - name: Commit validated dataset
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f data/oceanfront.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Import validated Oceanfront geographic data"
+            git push origin HEAD:main
+          fi
       - name: Upload geographic data
         uses: actions/upload-artifact@v4
         with:
