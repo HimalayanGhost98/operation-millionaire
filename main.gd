@@ -1452,6 +1452,8 @@ func show_geo_3d() -> void:
 	ground.material_override = ground_mat
 	root.add_child(ground)
 	var roads := SurfaceTool.new()
+	var roofs := SurfaceTool.new()
+	roofs.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var buildings := SurfaceTool.new()
 	roads.begin(Mesh.PRIMITIVE_TRIANGLES)
 	buildings.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1481,7 +1483,7 @@ func show_geo_3d() -> void:
 			if indices.is_empty(): continue
 			var h := clampf(float(f.get("height",6))*0.35,1.2,10.5)
 			for i in range(0,indices.size(),3):
-				geo_triangle(buildings,poly[indices[i]],poly[indices[i+1]],poly[indices[i+2]],h)
+				geo_triangle(roofs,poly[indices[i]],poly[indices[i+1]],poly[indices[i+2]],h)
 			for i in range(poly.size()):
 				var a := poly[i]
 				var b := poly[(i+1)%poly.size()]
@@ -1489,7 +1491,28 @@ func show_geo_3d() -> void:
 					buildings.add_vertex(v)
 			building_count+=1
 	if road_count>0: geo_mesh(root,roads,Color("59636b"))
-	if building_count>0: geo_mesh(root,buildings,Color("c39b7b"))
+	if building_count>0:
+		geo_mesh(root,buildings,Color("c39b7b"))
+		geo_mesh(root,roofs,Color("756f68"))
+	var controls := HBoxContainer.new()
+	dialog.add_child(controls)
+	for label in ["North","South","Zoom +","Zoom -","Rotate"]:
+		var button := Button.new()
+		button.text = label
+		controls.add_child(button)
+		button.pressed.connect(func():
+			match label:
+				"North": camera.position.z -= 25
+				"South": camera.position.z += 25
+				"Zoom +": camera.size = maxf(45,camera.size*0.8)
+				"Zoom -": camera.size = minf(500,camera.size*1.25)
+				"Rotate":
+					camera.position = camera.position.rotated(Vector3.UP,PI/4)
+					camera.look_at(Vector3.ZERO)
+		)
+	var summary := Label.new()
+	summary.text = "%d buildings | %d road segments | approximate heights" % [building_count,road_count]
+	dialog.add_child(summary)
 	dialog.get_ok_button().text = "Close preview | OpenStreetMap ODbL"
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
