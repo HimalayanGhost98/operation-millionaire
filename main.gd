@@ -549,7 +549,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.0-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -1420,6 +1420,8 @@ func show_geo_3d() -> void:
 	holder.stretch = true
 	dialog.add_child(holder)
 	var viewport := SubViewport.new()
+	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	viewport.own_world_3d = true
 	holder.add_child(viewport)
 	var root := Node3D.new()
@@ -1457,6 +1459,8 @@ func show_geo_3d() -> void:
 	var buildings := SurfaceTool.new()
 	roads.begin(Mesh.PRIMITIVE_TRIANGLES)
 	buildings.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var routes: Array[PackedVector2Array] = []
+	var footprints: Array[PackedVector2Array] = []
 	var road_count := 0
 	var building_count := 0
 	for f in data.get("features",[]):
@@ -1464,12 +1468,15 @@ func show_geo_3d() -> void:
 		for p in f.get("points",[]):
 			poly.append(Vector2(float(p[0]),float(p[1])))
 		if f.get("kind")=="road":
+			if f.get("name") in ["Atlantic Avenue","Pacific Avenue"] and poly.size()>1:
+				routes.append(poly)
 			for i in range(poly.size()-1):
 				var a := poly[i]
 				var b := poly[i+1]
 				if a.distance_to(b)<0.01: continue
 				if absf(a.x)>48 or absf(b.x)>48 or absf(a.y)>198 or absf(b.y)>198: continue
-				var n := (b-a).orthogonal().normalized()*0.65
+				var width := 1.1 if f.get("name") in ["Atlantic Avenue","Pacific Avenue"] else 0.55
+				var n := (b-a).orthogonal().normalized()*width
 				geo_triangle(roads,a+n,b+n,b-n,0.04)
 				geo_triangle(roads,a+n,b-n,a-n,0.04)
 				road_count+=1
@@ -1489,26 +1496,70 @@ func show_geo_3d() -> void:
 				var b := poly[(i+1)%poly.size()]
 				for v in [Vector3(a.x,0,a.y),Vector3(b.x,0,b.y),Vector3(b.x,h,b.y),Vector3(a.x,0,a.y),Vector3(b.x,h,b.y),Vector3(a.x,h,a.y)]:
 					buildings.add_vertex(v)
+			footprints.append(poly)
 			building_count+=1
 	if road_count>0: geo_mesh(root,roads,Color("59636b"))
 	if building_count>0:
 		geo_mesh(root,buildings,Color("c39b7b"))
 		geo_mesh(root,roofs,Color("756f68"))
+	var marker := MeshInstance3D.new()
+	var marker_mesh := CapsuleMesh.new()
+	marker_mesh.radius = 0.35
+	marker_mesh.height = 1.5
+	marker.mesh = marker_mesh
+	var marker_mat := StandardMaterial3D.new()
+	marker_mat.albedo_color = Color("156ed0")
+	marker.material_override = marker_mat
+	root.add_child(marker)
+	marker.position = Vector3(0,0.75,0)
+	var traffic: Array[MeshInstance3D] = []
+	var traffic_routes: Array[PackedVector2Array] = []
+	var car_mesh := BoxMesh.new()
+	car_mesh.size = Vector3(0.65,0.45,1.4)
+	var car_mat := StandardMaterial3D.new()
+	car_mat.albedo_color = Color("b34835")
+	for route in routes:
+		if traffic.size()>=12: break
+		if route.size()<2: continue
+		var car := MeshInstance3D.new()
+		car.mesh = car_mesh
+		car.material_override = car_mat
+		root.add_child(car)
+		traffic.append(car)
+		traffic_routes.append(route)
+	var timer := Timer.new()
+	timer.wait_time = 0.12
+	root.add_child(timer)
+	timer.timeout.connect(func():
+		var t := Time.get_ticks_msec()*0.001
+		for j in range(traffic.size()):
+			var route := traffic_routes[j]
+			var progress := fposmod(t*0.35+j, float(route.size()-1))
+			var k := int(progress)
+			var p := route[k].lerp(route[k+1],progress-k)
+			traffic[j].visible = absf(p.x)<48 and absf(p.y)<198
+			traffic[j].position = Vector3(p.x,0.28,p.y)
+			var heading := route[k+1]-route[k]
+			traffic[j].rotation.y = atan2(heading.x,heading.y)
+	)
+	timer.start()
 	var controls := HBoxContainer.new()
 	dialog.add_child(controls)
-	for label in ["North","South","Zoom +","Zoom -","Rotate"]:
+	for label in ["North","South","West","East","Zoom +","Zoom -","Rotate"]:
 		var button := Button.new()
 		button.text = label
 		controls.add_child(button)
 		button.pressed.connect(func():
 			match label:
-				"North": camera.position.z -= 25
-				"South": camera.position.z += 25
+				"North": geo_move_marker(marker,camera,footprints,Vector2(0,-2))
+				"South": geo_move_marker(marker,camera,footprints,Vector2(0,2))
+				"West": geo_move_marker(marker,camera,footprints,Vector2(-2,0))
+				"East": geo_move_marker(marker,camera,footprints,Vector2(2,0))
 				"Zoom +": camera.size = maxf(45,camera.size*0.8)
 				"Zoom -": camera.size = minf(500,camera.size*1.25)
 				"Rotate":
-					camera.position = camera.position.rotated(Vector3.UP,PI/4)
-					camera.look_at(Vector3.ZERO)
+					camera.position = marker.position+(camera.position-marker.position).rotated(Vector3.UP,PI/4)
+					camera.look_at(marker.position)
 		)
 	var summary := Label.new()
 	summary.text = "%d buildings | %d road segments | approximate heights" % [building_count,road_count]
@@ -1531,3 +1582,14 @@ func geo_mesh(root: Node3D,st: SurfaceTool,color: Color) -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.material_override = mat
 	root.add_child(mesh)
+
+func geo_move_marker(marker: Node3D,camera: Camera3D,footprints: Array[PackedVector2Array],step: Vector2) -> void:
+	var current := Vector2(marker.position.x,marker.position.z)
+	var target := current+step
+	if absf(target.x)>46 or absf(target.y)>195: return
+	for poly in footprints:
+		for j in range(1,5):
+			if Geometry2D.is_point_in_polygon(current.lerp(target,j/4.0),poly): return
+	var shift := Vector3(step.x,0,step.y)
+	marker.position += shift
+	camera.position += shift
