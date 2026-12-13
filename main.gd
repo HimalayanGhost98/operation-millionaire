@@ -46,8 +46,8 @@ var yaw := 0.0
 var zoom := 1.0
 var sun_light: DirectionalLight3D
 var sky: Environment
-var extra_sites := [Vector3(-20,0,-36),Vector3(18,0,36),Vector3(8,0,12),Vector3(8,0,-12),Vector3(8,0,-120)]
-var extra_names := ["Logistics depot","Beach kiosk","It\u0027s a Shore Thing 1511","Aradhaya 1702","T-Shirt Factory 2610"]
+var extra_sites := [Vector3(-20,0,-36),Vector3(18,0,36),Vector3(8,0,12),Vector3(8,0,-12),Vector3(8,0,-120),Vector3(15,0,140.875),Vector3(15,0,116.875),Vector3(15,0,105.925),Vector3(15,0,93.325),Vector3(-7,0,81.25),Vector3(15,0,45.175),Vector3(15,0,20.875),Vector3(15,0,-38.075),Vector3(15,0,-51.125),Vector3(-7,0,-98.75),Vector3(-7,0,-99.5),Vector3(-7,0,-110),Vector3(15,0,-110.075),Vector3(15,0,-122.525),Vector3(15,0,-134.375),Vector3(15,0,-170.075)]
+var extra_names := ["Logistics depot","Beach kiosk","It\u0027s a Shore Thing 1511","Aradhaya 1702","T-Shirt Factory 2610","Waterman's Surfside Grille 415","Mahi's 615","Chix on the Beach 701","Barclay Towers 809","Il Giardino 910","Four Points by Sheraton 1211","Ocean Eddie's 1415","Fairfield Inn 1901","Coastal Hotel & Suites 2015","Dough Boy's Pizza 2410","Kilwins 2420","Sunsations 2500","Courtyard Marriott 2501","Holiday Inn Express 2607","Hyatt House 2705","Hilton Oceanfront 3001"]
 var goal_label: Label
 var portfolio_dialog: AcceptDialog
 var walkers: Array[Node3D] = []
@@ -298,7 +298,7 @@ func _process(dt: float) -> void:
 	if v.length() > 0.1:
 		player.rotation.y = atan2(-move.x,-move.z)
 	animate_person(player,v.length()>0.1,clock*11.0)
-	camera.position = camera.position.lerp(player.position + Vector3(0,8.5,9).rotated(Vector3.UP,yaw)*zoom, minf(dt*8,1.0))
+	camera.position = camera.position.lerp(player.position + Vector3(0,4.8,8).rotated(Vector3.UP,yaw)*zoom, minf(dt*8,1.0))
 	camera.look_at(player.position + Vector3(0,0.8,0))
 	map_view.queue_redraw()
 	for i in range(walkers.size()):
@@ -376,7 +376,7 @@ func interact() -> void:
 				kiosk_stock += 10
 				notice.text = "Kiosk restocked: 10 items."
 			else: notice.text = "Kiosk purchase $900; restock $80."
-		6,7,8:
+		6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24:
 			shifts += 1
 			cash += 120
 			notice.text = "Retail shift: earned $120."
@@ -407,7 +407,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V6.0  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V6.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -597,17 +597,17 @@ func show_portfolio() -> void:
 	portfolio_dialog.popup_centered(Vector2i(360,360))
 
 func build_oceanfront() -> void:
-	cube(Vector3(0,-0.3,-6),Vector3(68,0.5,400),Color("c9c5b5"))
+	cube(Vector3(0,-0.3,-6),Vector3(68,0.5,400),Color("aaa79c"))
 	cube(Vector3(35,-0.1,-6),Vector3(24,0.2,400),Color("e8d2a0"))
 	cube(Vector3(63,-0.2,-6),Vector3(32,0.2,400),Color("438fae"))
 	cube(Vector3(22,0.02,-6),Vector3(5,0.15,400),Color("c4ad92"))
 	for x in [0,-14]:
-		cube(Vector3(x,0,-6),Vector3(5,0.12,400),Color("505861"))
+		cube(Vector3(x,0,-6),Vector3(5,0.12,400),Color("424b52"))
 		for i in range(100):
 			cube(Vector3(x,0.08,-204+i*4),Vector3(0.12,0.02,1.8),Color("e9d68a"))
 	for i in range(32):
 		var z := float(15-i)*12.0
-		cube(Vector3(-5,0.01,z),Vector3(42,0.12,3),Color("59636b"))
+		cube(Vector3(-5,0.01,z),Vector3(42,0.12,3),Color("4b555d"))
 		sign_at(Vector3(3,2.5,z),str(i+1)+" Street")
 		for x in [-25,-7,8,15]:
 			var p := Vector3(x,0,z-6)
@@ -628,8 +628,21 @@ func build_oceanfront() -> void:
 	var all_names := names+extra_names
 	for i in range(all_sites.size()):
 		var p: Vector3 = all_sites[i]
+		if i in [12,14,16,17,21,22,23,24]:
+			var h := 12.0 if i!=24 else 20.0
+			cube(p+Vector3(0,h/2,0),Vector3(5,h,5),Color("c5b9a7"))
+			for f in range(1,int(h/2)):
+				cube(p+Vector3(-2.55,f*2,0),Vector3(0.12,0.9,4.4),Color("557e91"))
+				cube(p+Vector3(-2.8,f*2-0.5,0),Vector3(0.65,0.15,4.8),Color("e0d8c9"))
+			sign_at(p+Vector3(-3,2.8,0),all_names[i])
+			continue
 		cube(p+Vector3(0,1.6,0),Vector3(5.5,3.2,4),colors[i%4])
 		cube(p+Vector3(0,3.3,0),Vector3(5.8,0.3,4.4),Color("354b58"))
 		cube(p+Vector3(0,1.4,2.03),Vector3(4.7,1.8,0.1),Color("9ac8d4"))
 		cube(p+Vector3(0,2.6,2.2),Vector3(5.5,0.35,0.6),Color("f0e3cb"))
+		for side in [-1,1]:
+			cube(p+Vector3(side*2.35,1.4,2.12),Vector3(0.14,2.0,0.18),Color("34454d"))
+		cube(p+Vector3(0,1.1,2.15),Vector3(0.85,2.1,0.14),Color("34454d"))
+		for j in range(6):
+			cube(p+Vector3(-2.25+j*0.9,2.65,2.35),Vector3(0.45,0.18,0.9),colors[i%4])
 		sign_at(p+Vector3(0,4,0),all_names[i])
