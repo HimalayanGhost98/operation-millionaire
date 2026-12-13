@@ -49,6 +49,7 @@ var sky: Environment
 var extra_sites := [Vector3(-9,0,-15),Vector3(9,0,15)]
 var extra_names := ["Logistics depot","Beach kiosk"]
 var goal_label: Label
+var portfolio_dialog: AcceptDialog
 var walkers: Array[Node3D] = []
 var cars: Array[Node3D] = []
 var clock := 0.0
@@ -185,7 +186,7 @@ func _ready() -> void:
 		cube(Vector3(0,0.85,0),Vector3(0.9,0.4,1),Color("b8dce5"),n)
 		for x in [-0.55,0.55]:
 			for z in [-0.65,0.65]:
-				var wheel := rounded(Vector3(x,0.24,z),Vector3(0.22,0.46,0.46),Color("252c35"),n)
+				rounded(Vector3(x,0.24,z),Vector3(0.22,0.46,0.46),Color("252c35"),n)
 		for x in [-0.36,0.36]:
 			cube(Vector3(x,0.48,-1.01),Vector3(0.22,0.16,0.06),Color("fff0ba"),n)
 			cube(Vector3(x,0.48,1.01),Vector3(0.22,0.16,0.06),Color("bd4545"),n)
@@ -243,6 +244,12 @@ func make_ui() -> void:
 	layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hud_bg := ColorRect.new()
+	root.add_child(hud_bg)
+	hud_bg.position = Vector2(8,5)
+	hud_bg.size = Vector2(735,112)
+	hud_bg.color = Color(0.04,0.09,0.14,0.78)
+	hud_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud = Label.new()
 	root.add_child(hud)
 	hud.position = Vector2(16,10)
@@ -303,6 +310,14 @@ func make_ui() -> void:
 		b.text = ["Turn L","Turn R","Zoom"][i]
 		camera_row.add_child(b)
 		b.pressed.connect(camera_command.bind(i))
+	goal_label = Label.new()
+	root.add_child(goal_label)
+	goal_label.position = Vector2(16,94)
+	goal_label.add_theme_font_size_override("font_size",14)
+	goal_label.add_theme_color_override("font_color",Color("f4d17e"))
+	portfolio_dialog = AcceptDialog.new()
+	root.add_child(portfolio_dialog)
+	portfolio_dialog.title = "Your business empire"
 	menu = PopupMenu.new()
 	root.add_child(menu)
 	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview"]:
@@ -400,10 +415,11 @@ func interact() -> void:
 				notice.text="Served one customer."
 			else: notice.text="Visit wholesale market for inventory."
 		2:
-			if owned and cash>=150:
-				cash-=150
+			var cost := int([150,90,120][city])
+			if owned and cash>=cost:
+				cash-=cost
 				stock+=10
-				notice.text="Purchased 10 items for $150."
+				notice.text="Purchased 10 items for $%d." % cost
 			else: notice.text="Need a boutique and $150."
 		3:
 			end_day()
@@ -450,7 +466,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V5.4  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V5.5  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -486,11 +502,13 @@ func load_game() -> void:
 		decorate_city()
 func open_menu() -> void:
 	direction = Vector2.ZERO
+	stick_id = -1
+	knob.position = Vector2(48,48)
 	menu.popup_centered(Vector2i(340,420))
 func menu_action(id: int) -> void:
 	match id:
 		0:
-			if debt<5000:
+			if debt<=4500:
 				debt+=500
 				cash+=500
 		1:
@@ -532,11 +550,11 @@ func menu_action(id: int) -> void:
 				cash-=300
 				staff=true
 		12:
-			price += 5
+			price = mini(100,price+5)
 		13:
 			price = maxi(15,price-5)
 		14:
-			notice.text = "Kiosk: %s | Stock %d | Sold %d" % ["Owned" if kiosk_owned else "Not owned",kiosk_stock,kiosk_sales]
+			show_portfolio()
 		15:
 			claim_mission()
 		16:
@@ -606,6 +624,7 @@ func draw_map() -> void:
 	for p in sites + extra_sites:
 		map_view.draw_circle(Vector2(75+p.x*3.3,75+p.z*2.2),5,Color("e5b95e"))
 	map_view.draw_circle(Vector2(75+player.position.x*3.3,75+player.position.z*2.2),4,Color.WHITE)
+	map_view.draw_string(ThemeDB.fallback_font,Vector2(7,15),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
 
 func mission_done() -> bool:
 	match claimed:
@@ -616,9 +635,11 @@ func mission_done() -> bool:
 		4: return kiosk_sales >= 25
 	return false
 func update_mission() -> void:
-	if claimed >= 5: return
+	if claimed >= 5:
+		goal_label.text = "All starter missions completed"
+		return
 	var goals := ["Complete 3 work shifts","Own a boutique","Sell 20 boutique items","Buy a beach kiosk","Sell 25 kiosk items"]
-	status_line.text += " | " + ("Reward ready" if mission_done() else goals[claimed])
+	goal_label.text = "MISSION: " + ("Reward ready - claim in menu" if mission_done() else goals[claimed])
 func claim_mission() -> void:
 	if mission_done():
 		var reward := int([100,200,300,200,400][claimed])
@@ -626,3 +647,9 @@ func claim_mission() -> void:
 		claimed += 1
 		notice.text = "Mission complete! +$%d" % reward
 	else: notice.text = "No mission reward available yet."
+
+func show_portfolio() -> void:
+	var branch_count := branches.count(true) + (1 if owned and not branches[city] else 0) - (1 if not owned and branches[city] else 0)
+	var assets := cash + savings - debt + branch_count*1500 + stock*15 + (900+kiosk_stock*8 if kiosk_owned else 0)
+	portfolio_dialog.dialog_text = "Cash: $%d\nSavings: $%d\nDebt: $%d\nEstimated net worth: $%d\nBoutiques: %d\nBoutique sales: %d\nKiosk: %s\nKiosk stock: %d\nKiosk sales: %d\nWork shifts: %d" % [cash,savings,debt,assets,branch_count,total_sales,"Owned" if kiosk_owned else "Not owned",kiosk_stock,kiosk_sales,shifts]
+	portfolio_dialog.popup_centered(Vector2i(360,360))
