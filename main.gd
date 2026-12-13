@@ -317,7 +317,7 @@ func make_ui() -> void:
 	portfolio_dialog.title = "Your business empire"
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme", "Market and daily report"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme", "Market and daily report", "Real Oceanfront map preview"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 	car_button = add_button("Buy car $800",toggle_car)
@@ -671,6 +671,9 @@ func menu_action(id: int) -> void:
 			else: notice.text = "Purchase a boutique first."
 		21:
 			market_report()
+			return
+		22:
+			show_geo_preview()
 			return
 	refresh()
 	save_game()
@@ -1361,3 +1364,40 @@ func leave_local_store() -> void:
 	player.position=p+Vector3(-4,0,0)
 	refresh()
 	save_game()
+
+func show_geo_preview() -> void:
+	var dialog := AcceptDialog.new()
+	add_child(dialog)
+	dialog.title = "Oceanfront geographic preview"
+	var path := "res://data/oceanfront_compact.json"
+	if not FileAccess.file_exists(path):
+		dialog.dialog_text = "Map dataset unavailable in this build."
+	else:
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if data is Dictionary:
+			var view := Control.new()
+			view.custom_minimum_size = Vector2(420,380)
+			dialog.add_child(view)
+			view.draw.connect(func():
+				var origin := Vector2(210,190)
+				var scale_factor := 0.92
+				view.draw_rect(Rect2(Vector2.ZERO,Vector2(420,380)),Color("e6e0d1"))
+				for kind in ["road","building"]:
+					for f in data.get("features",[]):
+						if f.get("kind")!=kind: continue
+						var poly := PackedVector2Array()
+						for p in f.get("points",[]):
+							poly.append(origin+Vector2(float(p[0]),float(p[1]))*scale_factor)
+						if kind=="road" and poly.size()>1:
+							view.draw_polyline(poly,Color("777f87"),1.5,true)
+						elif kind=="building" and poly.size()>3:
+							if poly[0]==poly[poly.size()-1]: poly.remove_at(poly.size()-1)
+							if Geometry2D.triangulate_polygon(poly).size()>0:
+								view.draw_colored_polygon(poly,Color("9e7860"))
+				view.draw_circle(origin,4,Color("c83f38"))
+				view.draw_string(ThemeDB.fallback_font,Vector2(8,374),"OpenStreetMap contributors | ODbL | 16th St anchor",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("26343d"))
+			)
+		else: dialog.dialog_text = "Map data could not be parsed."
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(460,440))
