@@ -501,7 +501,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.7  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.8  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -879,44 +879,68 @@ func surface_texture(kind: String) -> Texture2D:
 	surface_textures[kind] = tex
 	return tex
 
+func avatar_shape(p: Vector3, dimensions: Vector3, tint: Color, parent: Node3D) -> MeshInstance3D:
+	var m := rounded(p,dimensions,tint,parent)
+	var mesh := m.mesh as SphereMesh
+	mesh.radial_segments = 24
+	mesh.rings = 12
+	return m
+
 func custom_player(n: Node3D) -> void:
 	var skin := Color("b98968")
 	var navy := Color("253449")
 	var hoodie := Color("35383e")
 	var pants := Color("292c30")
-	rounded(Vector3(0,0.98,0),Vector3(0.55,0.65,0.34),navy,n)
-	rounded(Vector3(0,1.02,-0.15),Vector3(0.29,0.56,0.12),hoodie,n)
-	rounded(Vector3(0,1.27,0.12),Vector3(0.40,0.23,0.28),hoodie,n)
-	rounded(Vector3(0,1.46,0),Vector3(0.32,0.40,0.32),skin,n)
-	rounded(Vector3(0,1.60,0.025),Vector3(0.34,0.19,0.33),Color("201e1e"),n)
-	for i in range(5):
-		rounded(Vector3(-0.12+i*0.06,1.67,-0.06),Vector3(0.10,0.08,0.16),Color("282525"),n)
+	var hair := Color("201e1e")
+	avatar_shape(Vector3(0,0.99,0),Vector3(0.49,0.66,0.29),navy,n)
+	avatar_shape(Vector3(0,1.02,-0.135),Vector3(0.25,0.55,0.09),hoodie,n)
+	avatar_shape(Vector3(0,1.26,0.10),Vector3(0.34,0.23,0.24),hoodie,n)
+	avatar_shape(Vector3(0,1.30,0),Vector3(0.14,0.19,0.14),skin,n)
+	avatar_shape(Vector3(0,1.48,0),Vector3(0.285,0.36,0.285),skin,n)
+	avatar_shape(Vector3(0,1.40,-0.018),Vector3(0.235,0.19,0.245),skin,n)
+	avatar_shape(Vector3(0,1.60,0.026),Vector3(0.30,0.17,0.29),hair,n)
+	for i in range(7):
+		var x := -0.12+i*0.04
+		var tuft := avatar_shape(Vector3(x,1.66+sin(float(i)*0.7)*0.015,-0.045),Vector3(0.075,0.085,0.17),hair.lightened(float(i%3)*0.025),n)
+		tuft.rotation.z = -0.25
 	for side in [-1,1]:
-		rounded(Vector3(side*0.16,1.46,0),Vector3(0.065,0.10,0.07),skin,n)
-		var x := float(side)*0.077
-		for y in [1.46,1.53]:
-			cube(Vector3(x,y,-0.151),Vector3(0.13,0.012,0.014),Color("26282b"),n)
+		var x := float(side)*0.071
+		avatar_shape(Vector3(side*0.14,1.47,0.005),Vector3(0.052,0.09,0.055),skin,n)
+		avatar_shape(Vector3(x,1.505,-0.135),Vector3(0.062,0.027,0.025),Color("ded4c6"),n)
+		avatar_shape(Vector3(x,1.505,-0.149),Vector3(0.027,0.027,0.012),Color("342921"),n)
+		cube(Vector3(x,1.54,-0.14),Vector3(0.068,0.011,0.013),hair,n)
+		for y in [1.475,1.535]:
+			cube(Vector3(x,y,-0.153),Vector3(0.126,0.008,0.01),Color("424347"),n)
 		for edge in [-1,1]:
-			cube(Vector3(x+edge*0.06,1.495,-0.151),Vector3(0.012,0.07,0.014),Color("26282b"),n)
-		rounded(Vector3(x,1.495,-0.145),Vector3(0.035,0.025,0.025),Color("342921"),n)
-	cube(Vector3(0,1.51,-0.165),Vector3(0.035,0.012,0.014),Color("26282b"),n)
-	rounded(Vector3(0,1.455,-0.16),Vector3(0.055,0.065,0.07),skin,n)
-	cube(Vector3(0,1.405,-0.145),Vector3(0.075,0.012,0.012),Color("86594d"),n)
+			cube(Vector3(x+edge*0.059,1.505,-0.153),Vector3(0.008,0.06,0.01),Color("424347"),n)
+		cube(Vector3(side*0.135,1.52,-0.055),Vector3(0.009,0.009,0.18),Color("424347"),n)
+		cube(Vector3(side*0.045,1.13,-0.185),Vector3(0.008,0.19,0.008),Color("b6b4ad"),n)
+		var pocket := cube(Vector3(side*0.16,0.88,-0.136),Vector3(0.105,0.012,0.012),navy.lightened(0.15),n)
+		pocket.rotation.z = side*0.32
+	cube(Vector3(0,1.52,-0.16),Vector3(0.027,0.009,0.012),Color("424347"),n)
+	avatar_shape(Vector3(0,1.46,-0.151),Vector3(0.045,0.071,0.064),skin,n)
+	avatar_shape(Vector3(0,1.409,-0.135),Vector3(0.063,0.018,0.02),Color("86594d"),n)
+	cube(Vector3(0,0.97,-0.184),Vector3(0.009,0.36,0.009),Color("777b80"),n)
 	for i in range(2):
 		var side := -1.0 if i==0 else 1.0
 		var leg := Node3D.new()
 		leg.name = "Leg"+str(i)
 		n.add_child(leg)
-		leg.position = Vector3(side*0.13,0.66,0)
-		rounded(Vector3(0,-0.25,0),Vector3(0.24,0.60,0.25),pants,leg)
-		cube(Vector3(side*0.10,-0.18,0),Vector3(0.07,0.19,0.17),Color("383b40"),leg)
-		rounded(Vector3(0,-0.57,-0.065),Vector3(0.24,0.16,0.36),Color("eeeae3"),leg)
+		leg.position = Vector3(side*0.115,0.67,0)
+		avatar_shape(Vector3(0,-0.15,0),Vector3(0.21,0.36,0.22),pants,leg)
+		avatar_shape(Vector3(0,-0.40,0),Vector3(0.18,0.36,0.19),pants,leg)
+		cube(Vector3(side*0.085,-0.18,0),Vector3(0.05,0.16,0.15),Color("383b40"),leg)
+		avatar_shape(Vector3(0,-0.57,-0.065),Vector3(0.20,0.15,0.32),Color("eeeae3"),leg)
+		cube(Vector3(0,-0.625,-0.065),Vector3(0.19,0.035,0.29),Color("c6c7c5"),leg)
+		for j in range(3):
+			cube(Vector3(0,-0.50,-0.10+j*0.035),Vector3(0.10,0.009,0.012),Color("b7b9bb"),leg)
 		var arm := Node3D.new()
 		arm.name = "Arm"+str(i)
 		n.add_child(arm)
-		arm.position = Vector3(side*0.31,1.17,0)
-		rounded(Vector3(0,-0.22,0),Vector3(0.20,0.49,0.21),navy,arm)
-		rounded(Vector3(0,-0.46,0),Vector3(0.14,0.17,0.15),skin,arm)
+		arm.position = Vector3(side*0.27,1.17,0)
+		avatar_shape(Vector3(0,-0.13,0),Vector3(0.18,0.32,0.18),navy,arm)
+		avatar_shape(Vector3(0,-0.34,-0.015),Vector3(0.15,0.27,0.16),navy,arm)
+		avatar_shape(Vector3(0,-0.48,-0.015),Vector3(0.115,0.15,0.12),skin,arm)
 
 func export_save() -> void:
 	save_game()
