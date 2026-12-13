@@ -15,6 +15,9 @@ var customer_wait := 0.0
 var shop_employee: Node3D
 var display_items: Array[Node3D] = []
 var customer_ready := false
+var last_revenue := 0
+var last_expenses := 0
+var last_sales := 0
 var personal_car: Node3D
 var driving := false
 var car_owned := false
@@ -300,7 +303,7 @@ func make_ui() -> void:
 	portfolio_dialog.title = "Your business empire"
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme", "Market and daily report"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 	car_button = add_button("Buy car $800",toggle_car)
@@ -444,7 +447,7 @@ func interact() -> void:
 				menu_action(5)
 				return
 		2:
-			var cost := int([150,90,120][city])
+			var cost := wholesale_cost()
 			if owned and cash>=cost:
 				cash-=cost
 				stock+=10
@@ -478,14 +481,18 @@ func interact() -> void:
 	save_game()
 func end_day(show_message: bool = true) -> void:
 	day+=1
-	var sales := mini(stock, maxi(0, 12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0)) if staff else 2) if owned else 0
+	var demand := market_demand()
+	var sales := mini(stock, maxi(0, int((12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0))*demand)) if staff else maxi(0,int(2*demand))) if owned else 0
 	sales = mini(stock,sales+int(shop_levels[city])*2) if owned else 0
 	stock-=sales
 	total_sales+=sales
 	rival = clampi(rival + randi_range(-3,4) - int(reputation/10.0),5,90)
 	savings += int(savings*0.0001)
 	var expenses := 20 + (45 if staff else 0) + (15 if owned else 0)
-	cash+=sales*price-expenses-int(ceil(debt*0.0005))
+	last_revenue = sales*price
+	last_expenses = expenses+int(ceil(debt*0.0005))
+	last_sales = sales
+	cash+=last_revenue-last_expenses
 	for i in range(3):
 		if i != city and branches[i]:
 			var remote_sales := mini(int(inventory[i]),4 if employees[i] else 0)
@@ -501,7 +508,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.8  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.9  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -509,7 +516,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -537,6 +544,9 @@ func load_game() -> void:
 		shop_levels = safe_shop_values(data.get("shop_levels",[]))
 		shop_themes = safe_shop_values(data.get("shop_themes",[]))
 		car_owned = bool(data.get("car_owned",false))
+		last_revenue = int(data.get("last_revenue",0))
+		last_expenses = int(data.get("last_expenses",0))
+		last_sales = int(data.get("last_sales",0))
 		driving = false
 		player.show()
 		decorate_city()
@@ -581,7 +591,7 @@ func menu_action(id: int) -> void:
 			var coord: Vector2=city_coords[city]
 			OS.shell_open("https://www.openstreetmap.org/#map=15/%s/%s" % [coord.x,coord.y])
 		10:
-			var cost := int([150,90,120][city])
+			var cost := wholesale_cost()
 			if owned and cash>=cost:
 				cash-=cost
 				stock+=10
@@ -611,6 +621,9 @@ func menu_action(id: int) -> void:
 				shop_themes[city] = (int(shop_themes[city])+1)%3
 				notice.text = "Boutique theme changed."
 			else: notice.text = "Purchase a boutique first."
+		21:
+			market_report()
+			return
 	refresh()
 	save_game()
 func travel(target: int) -> void:
@@ -1132,3 +1145,21 @@ func toggle_car() -> void:
 	driving = true
 	player.hide()
 	notice.text = "Use joystick to drive along Atlantic or Pacific Avenue."
+
+func market_demand() -> float:
+	var seasonal := [0.85,1.0,1.35,0.95]
+	var season := int((day-1)/30.0)%4
+	var weekend := 1.2 if day%7 in [6,0] else 1.0
+	return float(seasonal[season])*weekend
+
+func wholesale_cost() -> int:
+	return int(round(float([150,90,120][city])*(1.0+0.12*sin(float(day)*0.19))))
+
+func market_report() -> void:
+	var dialog := AcceptDialog.new()
+	add_child(dialog)
+	dialog.title = "Market and daily report"
+	dialog.dialog_text = "Season: %s\nDemand: %d%% of normal\nWholesale (10 items): $%d\n\nLast daily local boutique sales: %d\nRevenue: $%d\nLocal operating costs and interest: $%d\nNet before inventory costs: $%d" % [["Winter","Spring","Summer","Fall"][int((day-1)/30.0)%4],int(market_demand()*100),wholesale_cost(),last_sales,last_revenue,last_expenses,last_revenue-last_expenses]
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
