@@ -34,6 +34,13 @@ var knob: Panel
 var stick_id := -1
 var facing := Vector3(0,0,-1)
 var map_label: Label
+var map_view: Control
+var yaw := 0.0
+var zoom := 1.0
+var sun_light: DirectionalLight3D
+var sky: Environment
+var extra_sites := [Vector3(-9,0,-15),Vector3(9,0,15)]
+var extra_names := ["Logistics depot","Beach kiosk"]
 var goal_label: Label
 var walkers: Array[Node3D] = []
 var cars: Array[Node3D] = []
@@ -73,11 +80,13 @@ func _ready() -> void:
 	env.environment.ambient_light_color = Color.WHITE
 	env.environment.ambient_light_energy = 0.42
 	add_child(env)
+	sky = env.environment
 	var sun := DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
 	sun.light_energy = 0.72
+	sun_light = sun
 	world = Node3D.new()
 	add_child(world)
 	cube(Vector3(0,-0.3,0),Vector3(40,0.5,64),Color("91b884"))
@@ -133,6 +142,16 @@ func _ready() -> void:
 		for x in [-2.5,2.5]:
 			cube(p+Vector3(x,0.65,2.5),Vector3(0.55,0.65,0.55),Color("9a654d"))
 			rounded(p+Vector3(x,1.1,2.5),Vector3(0.65,0.7,0.65),Color("477b55"),world)
+	for z in [-15,15]:
+		cube(Vector3(0,0.015,z),Vector3(32,0.12,3),Color("52616b"))
+		for x in range(-14,15,3):
+			cube(Vector3(x,0.09,z),Vector3(1.2,0.03,0.1),Color.WHITE)
+	for i in range(extra_sites.size()):
+		var p: Vector3 = extra_sites[i]
+		cube(p+Vector3(0,1.2,0),Vector3(5,2.4,3.5),Color("c18f72") if i==0 else Color("70b6ad"))
+		cube(p+Vector3(0,2.5,0),Vector3(5.4,0.25,3.9),Color("354b58"))
+		cube(p+Vector3(0,1,1.78),Vector3(1.4,1.8,0.1),Color("34465d"))
+		sign_at(p+Vector3(0,3.2,0),extra_names[i])
 	room = Node3D.new()
 	add_child(room)
 	cube(Vector3(0,-0.1,0),Vector3(14,0.2,12),Color("e0c8a2"),room)
@@ -157,6 +176,12 @@ func _ready() -> void:
 		add_child(n)
 		cube(Vector3(0,0.4,0),Vector3(1.1,0.6,2),colors[i],n)
 		cube(Vector3(0,0.85,0),Vector3(0.9,0.4,1),Color("b8dce5"),n)
+		for x in [-0.55,0.55]:
+			for z in [-0.65,0.65]:
+				var wheel := rounded(Vector3(x,0.24,z),Vector3(0.22,0.46,0.46),Color("252c35"),n)
+		for x in [-0.36,0.36]:
+			cube(Vector3(x,0.48,-1.01),Vector3(0.22,0.16,0.06),Color("fff0ba"),n)
+			cube(Vector3(x,0.48,1.01),Vector3(0.22,0.16,0.06),Color("bd4545"),n)
 		cars.append(n)
 	camera = Camera3D.new()
 	add_child(camera)
@@ -257,6 +282,20 @@ func make_ui() -> void:
 	status_line.position = Vector2(16,72)
 	status_line.add_theme_color_override("font_color",Color.WHITE)
 	status_line.add_theme_constant_override("outline_size",6)
+	map_view = Control.new()
+	root.add_child(map_view)
+	map_view.position = Vector2(790,12)
+	map_view.size = Vector2(150,150)
+	map_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_view.draw.connect(draw_map)
+	var camera_row := HBoxContainer.new()
+	root.add_child(camera_row)
+	camera_row.position = Vector2(750,170)
+	for i in range(3):
+		var b := Button.new()
+		b.text = ["Turn L","Turn R","Zoom"][i]
+		camera_row.add_child(b)
+		b.pressed.connect(camera_command.bind(i))
 	menu = PopupMenu.new()
 	root.add_child(menu)
 	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5"]:
@@ -281,22 +320,24 @@ func nearest() -> int:
 func _process(dt: float) -> void:
 	clock += dt
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
-	var next := player.position + Vector3(v.x,0,v.y).limit_length(1)*dt*5
+	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
+	var next := player.position + move.limit_length(1)*dt*5
 	next.x = clampf(next.x,-15,15)
 	next.z = clampf(next.z,-28,28)
-	if not interior and absf(next.x)>4.5 and absf(next.z)>16.5:
-		next.x = clampf(next.x,-4.5,4.5)
+	if not interior and absf(next.z)>20.0 and absf(next.x)>5.5:
+		next = player.position
 	var blocked := false
-	for p in sites:
+	for p in sites + extra_sites:
 		if not interior and absf(next.x-p.x)<2.9 and absf(next.z-p.z)<2.2:
 			blocked = true
 	if not blocked:
 		player.position = next
 	if v.length() > 0.1:
-		player.rotation.y = atan2(-v.x,-v.y)
+		player.rotation.y = atan2(-move.x,-move.z)
 	animate_person(player,v.length()>0.1,clock*11.0)
-	camera.position = camera.position.lerp(player.position + Vector3(0,8.5,9), minf(dt*8,1.0))
-	camera.look_at(player.position + Vector3(0,0.8,-1))
+	camera.position = camera.position.lerp(player.position + Vector3(0,8.5,9).rotated(Vector3.UP,yaw)*zoom, minf(dt*8,1.0))
+	camera.look_at(player.position + Vector3(0,0.8,0))
+	map_view.queue_redraw()
 	for i in range(walkers.size()):
 		walkers[i].position = Vector3(2.8 if i%2==0 else -2.8,0,fposmod(clock*(0.8+i*0.03)+i*3,28)-14)
 	for i in range(walkers.size()):
@@ -374,7 +415,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V5.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V5.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -504,3 +545,17 @@ func move_stick(p: Vector2) -> void:
 	var offset := (p - joystick.global_position - Vector2(80,80)).limit_length(48)
 	direction = offset / 48.0
 	knob.position = Vector2(48,48) + offset
+
+func camera_command(i: int) -> void:
+	if i==0: yaw -= PI/4
+	elif i==1: yaw += PI/4
+	else: zoom = 0.72 if zoom > 0.9 else 1.0
+func draw_map() -> void:
+	map_view.draw_rect(Rect2(0,0,150,150),Color(0.05,0.1,0.15,0.85))
+	map_view.draw_rect(Rect2(110,4,36,142),Color("438ba7"))
+	map_view.draw_rect(Rect2(68,4,14,142),Color("77838c"))
+	for z in [-15,0,15]:
+		map_view.draw_rect(Rect2(5,75+z*2.2-4,105,8),Color("77838c"))
+	for p in sites + extra_sites:
+		map_view.draw_circle(Vector2(75+p.x*3.3,75+p.z*2.2),5,Color("e5b95e"))
+	map_view.draw_circle(Vector2(75+player.position.x*3.3,75+player.position.z*2.2),4,Color.WHITE)
