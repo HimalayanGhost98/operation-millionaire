@@ -46,15 +46,15 @@ var yaw := 0.0
 var zoom := 1.0
 var sun_light: DirectionalLight3D
 var sky: Environment
-var extra_sites := [Vector3(-9,0,-15),Vector3(9,0,15)]
-var extra_names := ["Logistics depot","Beach kiosk"]
+var extra_sites := [Vector3(-20,0,-36),Vector3(18,0,36),Vector3(8,0,12),Vector3(8,0,-12),Vector3(8,0,-120)]
+var extra_names := ["Logistics depot","Beach kiosk","It\u0027s a Shore Thing 1511","Aradhaya 1702","T-Shirt Factory 2610"]
 var goal_label: Label
 var portfolio_dialog: AcceptDialog
 var walkers: Array[Node3D] = []
 var cars: Array[Node3D] = []
 var clock := 0.0
-var sites := [Vector3(-8,0,-6),Vector3(8,0,-6),Vector3(-8,0,6),Vector3(8,0,6)]
-var names := ["Work cafe", "Your boutique", "Wholesale market", "Apartment"]
+var sites := [Vector3(8,0,0),Vector3(-8,0,12),Vector3(-20,0,-12),Vector3(-20,0,24)]
+var names := ["T-Shirt Factory 1602", "Your boutique", "Wholesale market", "Apartment"]
 var colors := [Color("e8a66b"),Color("55b9a3"),Color("e3c66f"),Color("829dc7")]
 func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -97,69 +97,7 @@ func _ready() -> void:
 	sun_light = sun
 	world = Node3D.new()
 	add_child(world)
-	cube(Vector3(0,-0.3,0),Vector3(40,0.5,64),Color("91b884"))
-	cube(Vector3(17,-0.02,0),Vector3(6,0.15,64),Color("e9d5a1"))
-	cube(Vector3(24,-0.1,0),Vector3(9,0.2,64),Color("43a9c6"))
-	cube(Vector3(0,0,0),Vector3(4,0.12,64),Color("52616b"))
-	cube(Vector3(0,0,0),Vector3(32,0.12,4),Color("52616b"))
-	for i in range(-14,15,3):
-		cube(Vector3(i,0.08,0),Vector3(1.3,0.03,0.12),Color.WHITE)
-		cube(Vector3(0,0.08,i),Vector3(0.12,0.03,1.3),Color.WHITE)
-	for i in range(4):
-		var p: Vector3 = sites[i]
-		cube(p+Vector3(0,0.05,0),Vector3(7,0.2,6),Color("d7d3c6"))
-		cube(p+Vector3(0,1.6,0),Vector3(5.5,3,4),colors[i])
-		cube(p+Vector3(0,3.2,0),Vector3(5.9,0.35,4.4),Color("354b58"))
-		cube(p+Vector3(0,0.9,2.03),Vector3(0.9,1.8,0.1),Color("273d49"))
-		cube(p+Vector3(0,2.4,2.35),Vector3(5.5,0.25,0.9),Color("e9d6b1"))
-		for x in [-1.7,1.7]:
-			cube(p+Vector3(x,1.5,2.04),Vector3(1.3,1.1,0.1),Color("b5e6ed"))
-		sign_at(p+Vector3(0,4,0),names[i])
-	for i in range(8):
-		var p := Vector3(-15,0,-13+i*3.5)
-		cube(p+Vector3(0,0.7,0),Vector3(0.25,1.4,0.25),Color("806044"))
-		rounded(p+Vector3(0,2.0,0),Vector3(1.8,2.0,1.7),Color("478653"),world)
-	for i in range(7):
-		var z := -12.0 + i*4.0
-		cube(Vector3(13,0.1,z),Vector3(2,0.2,1),Color("bba17d"))
-		cube(Vector3(13,0.7,z),Vector3(2,0.15,0.5),Color("855b42"))
-		cube(Vector3(11,1.5,z),Vector3(0.12,3,0.12),Color("394b55"))
-		lamps.append(cube(Vector3(11,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba")))
-	for z in [-24,24]:
-		for x in [-9,9]:
-			var h := 7.0 + absf(float(x))/3.0
-			cube(Vector3(x,h/2,z),Vector3(6,h,7),Color("d8c8b5"))
-			for floor_i in range(1,4):
-				for wx in [-1.8,0,1.8]:
-					cube(Vector3(x+wx,floor_i*2.0,z+3.51),Vector3(1.1,1.2,0.08),Color("49778a"))
-	for z in range(-28,29,4):
-		cube(Vector3(13,0.08,z),Vector3(3,0.12,3.9),Color("c6a780"))
-		cube(Vector3(15,0.65,z),Vector3(0.12,1.3,0.12),Color("eee6d4"))
-		cube(Vector3(15,1.1,z),Vector3(0.12,0.12,4),Color("eee6d4"))
-	for z in range(-26,27,7):
-		cube(Vector3(10.5,0.1,z),Vector3(1.0,0.18,1.0),Color("c7b9a0"))
-		cube(Vector3(10.5,1.7,z),Vector3(0.22,3.4,0.22),Color("927459"))
-		for i in range(5):
-			var leaf := rounded(Vector3(10.5,3.5,z),Vector3(0.42,0.18,2.6),Color("397b58"),world)
-			leaf.rotation.y = i*TAU/5.0
-			leaf.position += Vector3(sin(leaf.rotation.y),0,cos(leaf.rotation.y))*0.75
-	for i in range(4):
-		var p: Vector3 = sites[i]
-		for j in range(7):
-			cube(p+Vector3(-2.4+j*0.8,2.42,2.36),Vector3(0.4,0.28,0.95),colors[i])
-		for x in [-2.5,2.5]:
-			cube(p+Vector3(x,0.65,2.5),Vector3(0.55,0.65,0.55),Color("9a654d"))
-			rounded(p+Vector3(x,1.1,2.5),Vector3(0.65,0.7,0.65),Color("477b55"),world)
-	for z in [-15,15]:
-		cube(Vector3(0,0.015,z),Vector3(32,0.12,3),Color("52616b"))
-		for x in range(-14,15,3):
-			cube(Vector3(x,0.09,z),Vector3(1.2,0.03,0.1),Color.WHITE)
-	for i in range(extra_sites.size()):
-		var p: Vector3 = extra_sites[i]
-		cube(p+Vector3(0,1.2,0),Vector3(5,2.4,3.5),Color("c18f72") if i==0 else Color("70b6ad"))
-		cube(p+Vector3(0,2.5,0),Vector3(5.4,0.25,3.9),Color("354b58"))
-		cube(p+Vector3(0,1,1.78),Vector3(1.4,1.8,0.1),Color("34465d"))
-		sign_at(p+Vector3(0,3.2,0),extra_names[i])
+	build_oceanfront()
 	room = Node3D.new()
 	add_child(room)
 	cube(Vector3(0,-0.1,0),Vector3(14,0.2,12),Color("e0c8a2"),room)
@@ -349,10 +287,8 @@ func _process(dt: float) -> void:
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
 	var next := player.position + move.limit_length(1)*dt*5
-	next.x = clampf(next.x,-15,15)
-	next.z = clampf(next.z,-28,28)
-	if not interior and absf(next.z)>20.0 and absf(next.x)>5.5:
-		next = player.position
+	next.x = clampf(next.x,-30,28)
+	next.z = clampf(next.z,-198,186)
 	var blocked := false
 	for p in sites + extra_sites:
 		if not interior and absf(next.x-p.x)<2.9 and absf(next.z-p.z)<2.2:
@@ -366,11 +302,11 @@ func _process(dt: float) -> void:
 	camera.look_at(player.position + Vector3(0,0.8,0))
 	map_view.queue_redraw()
 	for i in range(walkers.size()):
-		walkers[i].position = Vector3(2.8 if i%2==0 else -2.8,0,fposmod(clock*(0.8+i*0.03)+i*3,28)-14)
+		walkers[i].position = Vector3(2.8 if i%2==0 else -2.8,0,fposmod(clock*(0.8+i*0.03)+i*36,372)-192)
 	for i in range(walkers.size()):
 		animate_person(walkers[i],true,clock*7.0+i)
 	for i in range(cars.size()):
-		cars[i].position = Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*3+i*8,30)-15)
+		cars[i].position = Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*3+i*90,372)-192)
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
@@ -395,7 +331,7 @@ func interact() -> void:
 		0:
 			shifts += 1
 			cash += 120
-			notice.text = "Cafe shift: earned $120; day advanced."
+			notice.text = "Retail shift: earned $120; day advanced."
 			end_day(false)
 		1:
 			if not owned:
@@ -440,6 +376,11 @@ func interact() -> void:
 				kiosk_stock += 10
 				notice.text = "Kiosk restocked: 10 items."
 			else: notice.text = "Kiosk purchase $900; restock $80."
+		6,7,8:
+			shifts += 1
+			cash += 120
+			notice.text = "Retail shift: earned $120."
+			end_day(false)
 	refresh()
 	save_game()
 func end_day(show_message: bool = true) -> void:
@@ -466,7 +407,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V5.5  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V6.0  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -533,7 +474,7 @@ func menu_action(id: int) -> void:
 				world.visible=not interior
 				room.visible=interior
 				for n in walkers+cars: n.visible=not interior
-				player.position=Vector3(0,0,3) if interior else Vector3(8,0,-3)
+				player.position=Vector3(0,0,3) if interior else sites[1]+Vector3(0,0,4)
 			else: notice.text="Walk to your owned boutique first."
 		6,7,8:
 			travel(id-6)
@@ -616,14 +557,15 @@ func camera_command(i: int) -> void:
 	elif i==1: yaw += PI/4
 	else: zoom = 0.72 if zoom > 0.9 else 1.0
 func draw_map() -> void:
-	map_view.draw_rect(Rect2(0,0,150,150),Color(0.05,0.1,0.15,0.85))
-	map_view.draw_rect(Rect2(110,4,36,142),Color("438ba7"))
-	map_view.draw_rect(Rect2(68,4,14,142),Color("77838c"))
-	for z in [-15,0,15]:
-		map_view.draw_rect(Rect2(5,75+z*2.2-4,105,8),Color("77838c"))
+	map_view.draw_rect(Rect2(0,0,150,150),Color("20343e"))
+	map_view.draw_rect(Rect2(112,4,34,142),Color("438ba7"))
+	for x in [24,68]:
+		map_view.draw_rect(Rect2(x,4,7,142),Color("77838c"))
+	for i in range(32):
+		map_view.draw_line(Vector2(5,5+i*4.5),Vector2(108,5+i*4.5),Color("77838c"),1)
 	for p in sites + extra_sites:
-		map_view.draw_circle(Vector2(75+p.x*3.3,75+p.z*2.2),5,Color("e5b95e"))
-	map_view.draw_circle(Vector2(75+player.position.x*3.3,75+player.position.z*2.2),4,Color.WHITE)
+		map_view.draw_circle(Vector2(72+p.x*1.5,75+p.z*0.36),3,Color("e5b95e"))
+	map_view.draw_circle(Vector2(72+player.position.x*1.5,75+player.position.z*0.36),4,Color.WHITE)
 	map_view.draw_string(ThemeDB.fallback_font,Vector2(7,15),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
 
 func mission_done() -> bool:
@@ -653,3 +595,41 @@ func show_portfolio() -> void:
 	var assets := cash + savings - debt + branch_count*1500 + stock*15 + (900+kiosk_stock*8 if kiosk_owned else 0)
 	portfolio_dialog.dialog_text = "Cash: $%d\nSavings: $%d\nDebt: $%d\nEstimated net worth: $%d\nBoutiques: %d\nBoutique sales: %d\nKiosk: %s\nKiosk stock: %d\nKiosk sales: %d\nWork shifts: %d" % [cash,savings,debt,assets,branch_count,total_sales,"Owned" if kiosk_owned else "Not owned",kiosk_stock,kiosk_sales,shifts]
 	portfolio_dialog.popup_centered(Vector2i(360,360))
+
+func build_oceanfront() -> void:
+	cube(Vector3(0,-0.3,-6),Vector3(68,0.5,400),Color("c9c5b5"))
+	cube(Vector3(35,-0.1,-6),Vector3(24,0.2,400),Color("e8d2a0"))
+	cube(Vector3(63,-0.2,-6),Vector3(32,0.2,400),Color("438fae"))
+	cube(Vector3(22,0.02,-6),Vector3(5,0.15,400),Color("c4ad92"))
+	for x in [0,-14]:
+		cube(Vector3(x,0,-6),Vector3(5,0.12,400),Color("505861"))
+		for i in range(100):
+			cube(Vector3(x,0.08,-204+i*4),Vector3(0.12,0.02,1.8),Color("e9d68a"))
+	for i in range(32):
+		var z := float(15-i)*12.0
+		cube(Vector3(-5,0.01,z),Vector3(42,0.12,3),Color("59636b"))
+		sign_at(Vector3(3,2.5,z),str(i+1)+" Street")
+		for x in [-25,-7,8,15]:
+			var p := Vector3(x,0,z-6)
+			var skip := false
+			for site in sites+extra_sites:
+				if p.distance_to(site)<8.0: skip = true
+			if skip: continue
+			var h := float(3+(i*7+int(x+25))%9)
+			if x==15: h += 5
+			cube(p+Vector3(0,h/2,0),Vector3(5,h,7),colors[i%4].lerp(Color("ddd5c8"),0.65))
+			cube(p+Vector3(0,h,0),Vector3(5.4,0.3,7.4),Color("59636b"))
+			for floor_i in range(1,int(h/2)):
+				cube(p+Vector3(-2.53,floor_i*2,0),Vector3(0.08,0.85,5.6),Color("668e9f"))
+		if i%2==0:
+			cube(Vector3(20,1.5,z),Vector3(0.15,3,0.15),Color("394b55"))
+			lamps.append(cube(Vector3(20,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba")))
+	var all_sites := sites+extra_sites
+	var all_names := names+extra_names
+	for i in range(all_sites.size()):
+		var p: Vector3 = all_sites[i]
+		cube(p+Vector3(0,1.6,0),Vector3(5.5,3.2,4),colors[i%4])
+		cube(p+Vector3(0,3.3,0),Vector3(5.8,0.3,4.4),Color("354b58"))
+		cube(p+Vector3(0,1.4,2.03),Vector3(4.7,1.8,0.1),Color("9ac8d4"))
+		cube(p+Vector3(0,2.6,2.2),Vector3(5.5,0.35,0.6),Color("f0e3cb"))
+		sign_at(p+Vector3(0,4,0),all_names[i])
