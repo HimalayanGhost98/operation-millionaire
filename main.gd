@@ -19,6 +19,7 @@ var last_revenue := 0
 var last_expenses := 0
 var last_sales := 0
 var active_local := -1
+var detail_elapsed := 0.0
 var local_profit := [0,0]
 var local_owned := [false,false]
 var local_stock := [0,0]
@@ -112,6 +113,9 @@ func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> M
 	if parent == null: parent = world if is_instance_valid(world) else self
 	parent.add_child(m)
 	m.position = pos
+	if parent == world and size.length()<2.5:
+		m.visibility_range_end = 48.0
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 func sign_at(pos: Vector3, value: String) -> void:
 	var l := Label3D.new()
@@ -138,7 +142,8 @@ func _ready() -> void:
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 35.0
+	sun.directional_shadow_max_distance = 28.0
+	sun.shadow_bias = 0.08
 	sun.light_energy = 0.52
 	sun_light = sun
 	world = Node3D.new()
@@ -186,7 +191,7 @@ func _ready() -> void:
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	camera.fov = 62
-	camera.far = 110.0
+	camera.far = 85.0
 	camera.position = player.position + Vector3(0,4,7)
 	camera.current = true
 	load_game()
@@ -344,7 +349,7 @@ func _process(dt: float) -> void:
 	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.24 if night else 0.58,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
-	var next := player.position + move.limit_length(1)*dt*(13.0 if driving else 5.0)
+	var next := player.position + move.limit_length(1)*minf(dt,0.05)*(13.0 if driving else 5.0)
 	next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
 	if interior:
@@ -379,19 +384,21 @@ func _process(dt: float) -> void:
 	camera.position = camera.position.lerp(desired,minf(dt*12,1.0))
 	camera.look_at(player.position + Vector3(0,0.8,0))
 	map_elapsed += dt
-	if map_elapsed >= 0.12:
+	if map_elapsed >= 0.18:
 		map_elapsed = 0.0
 		map_view.queue_redraw()
 	for i in range(walkers.size()):
 		walkers[i].position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*(0.8+i*0.03)+i*36,372)-192)
 	for i in range(walkers.size()):
-		animate_person(walkers[i],true,clock*7.0+i)
+		walkers[i].visible = not interior and walkers[i].position.distance_to(player.position)<55.0
+		if walkers[i].visible: animate_person(walkers[i],true,clock*7.0+i)
 	for i in range(cars.size()):
 		var car := cars[i]
-		var target := Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*3+i*90,372)-192)
+		var target := Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*(3.0 if i%2==0 else -3.0)+i*90,372)-192)
 		if target.distance_to(player.position)>2.2:
 			car.position = target
-		car.visible = not interior and car.position.distance_to(player.position)>1.4
+		car.rotation.y = PI if i%2==0 else 0.0
+		car.visible = not interior and car.position.distance_to(player.position)>1.4 and car.position.distance_to(player.position)<65.0
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
@@ -405,8 +412,9 @@ func _process(dt: float) -> void:
 		animate_person(shop_customer,moving,clock*9)
 		customer_ready = customer_wait<=0.0 and not moving
 		shop_employee.visible = local_staff[active_local] if active_local>=0 else staff
-		upgrade_display.visible = int(shop_levels[city])>0
+		upgrade_display.visible = active_local<0 and int(shop_levels[city])>0
 		var theme_color: Color = [Color("648e88"),Color("b78c71"),Color("34465d")][int(shop_themes[city])]
+		if active_local>=0: theme_color = Color("b78c71") if active_local==0 else Color("34465d")
 		var wall_mat := theme_wall.material_override as StandardMaterial3D
 		wall_mat.albedo_color = theme_color
 		for j in range(display_items.size()):
@@ -541,7 +549,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V7.9.5  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.0-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -893,6 +901,14 @@ func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 	cube(p+Vector3(front*2.7,2.65,0),Vector3(0.7,0.18,4.8),accent)
 	for j in range(5):
 		cube(p+Vector3(front*2.53,0.65,-1.8+j*0.9),Vector3(0.12,0.45,0.55),palette[(idx+j+2)%palette.size()])
+	for j in range(6):
+		var stripe := cube(p+Vector3(front*2.73,2.68,-2.0+j*0.8),Vector3(0.76,0.06,0.38),wall)
+		stripe.visibility_range_end = 35.0
+	for z in [-2.15,2.15]:
+		var column := cube(p+Vector3(front*2.53,1.45,z),Vector3(0.2,2.9,0.18),accent)
+		column.visibility_range_end = 35.0
+	var handle := cube(p+Vector3(front*2.59,1.05,0.35),Vector3(0.12,0.3,0.07),Color("d4b477"))
+	handle.visibility_range_end = 18.0
 	var label := Label3D.new()
 	label.text = title
 	label.font_size = 32
