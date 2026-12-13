@@ -19,6 +19,9 @@ var kiosk_owned := false
 var kiosk_stock := 0
 var kiosk_sales := 0
 var shifts := 0
+var claimed := 0
+var night_override := false
+var lamps: Array[MeshInstance3D] = []
 var status_line: Label
 var menu: PopupMenu
 var day: int = 1
@@ -120,7 +123,7 @@ func _ready() -> void:
 		cube(Vector3(13,0.1,z),Vector3(2,0.2,1),Color("bba17d"))
 		cube(Vector3(13,0.7,z),Vector3(2,0.15,0.5),Color("855b42"))
 		cube(Vector3(11,1.5,z),Vector3(0.12,3,0.12),Color("394b55"))
-		cube(Vector3(11,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba"))
+		lamps.append(cube(Vector3(11,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba")))
 	for z in [-24,24]:
 		for x in [-9,9]:
 			var h := 7.0 + absf(float(x))/3.0
@@ -302,7 +305,7 @@ func make_ui() -> void:
 		b.pressed.connect(camera_command.bind(i))
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 func add_button(t: String, cb: Callable) -> Button:
@@ -324,6 +327,10 @@ func nearest() -> int:
 	return best
 func _process(dt: float) -> void:
 	clock += dt
+	var night := night_override or fposmod(clock,180.0)>135.0
+	sun_light.light_energy = lerpf(sun_light.light_energy,0.12 if night else 0.72,minf(dt,1.0))
+	sky.background_color = sky.background_color.lerp(Color("263c60") if night else Color("9bd5e8"),minf(dt,1.0))
+	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.24 if night else 0.42,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
 	var next := player.position + move.limit_length(1)*dt*5
@@ -443,14 +450,15 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V5.3  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V5.4  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
 	if notice.text.is_empty(): notice.text="Welcome back. Explore the city and grow your empire."
+	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -474,6 +482,7 @@ func load_game() -> void:
 		kiosk_stock=int(data.get("kiosk_stock",0))
 		kiosk_sales=int(data.get("kiosk_sales",0))
 		shifts=int(data.get("shifts",0))
+		claimed=int(data.get("claimed",0))
 		decorate_city()
 func open_menu() -> void:
 	direction = Vector2.ZERO
@@ -528,6 +537,10 @@ func menu_action(id: int) -> void:
 			price = maxi(15,price-5)
 		14:
 			notice.text = "Kiosk: %s | Stock %d | Sold %d" % ["Owned" if kiosk_owned else "Not owned",kiosk_stock,kiosk_sales]
+		15:
+			claim_mission()
+		16:
+			night_override = not night_override
 	refresh()
 	save_game()
 func travel(target: int) -> void:
@@ -593,3 +606,23 @@ func draw_map() -> void:
 	for p in sites + extra_sites:
 		map_view.draw_circle(Vector2(75+p.x*3.3,75+p.z*2.2),5,Color("e5b95e"))
 	map_view.draw_circle(Vector2(75+player.position.x*3.3,75+player.position.z*2.2),4,Color.WHITE)
+
+func mission_done() -> bool:
+	match claimed:
+		0: return shifts >= 3
+		1: return owned or branches.has(true)
+		2: return total_sales >= 20
+		3: return kiosk_owned
+		4: return kiosk_sales >= 25
+	return false
+func update_mission() -> void:
+	if claimed >= 5: return
+	var goals := ["Complete 3 work shifts","Own a boutique","Sell 20 boutique items","Buy a beach kiosk","Sell 25 kiosk items"]
+	status_line.text += " | " + ("Reward ready" if mission_done() else goals[claimed])
+func claim_mission() -> void:
+	if mission_done():
+		var reward := int([100,200,300,200,400][claimed])
+		cash += reward
+		claimed += 1
+		notice.text = "Mission complete! +$%d" % reward
+	else: notice.text = "No mission reward available yet."
