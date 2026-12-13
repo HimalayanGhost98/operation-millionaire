@@ -269,7 +269,7 @@ func make_ui() -> void:
 	knob.add_theme_stylebox_override("panel",ks)
 	panel = VBoxContainer.new()
 	root.add_child(panel)
-	panel.position = Vector2(782,320)
+	panel.position = Vector2(750,222)
 	action = add_button("Interact",interact)
 	add_button("End day",func(): end_day())
 	add_button("Business menu",open_menu)
@@ -307,10 +307,11 @@ func make_ui() -> void:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 	car_button = add_button("Buy car $800",toggle_car)
+	add_button("Expand business",expansion_dialog)
 func add_button(t: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = t
-	b.custom_minimum_size = Vector2(166,42)
+	b.custom_minimum_size = Vector2(202,38)
 	panel.add_child(b)
 	b.pressed.connect(cb)
 	return b
@@ -508,7 +509,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V7.9  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.9.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -1163,3 +1164,22 @@ func market_report() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered()
+
+func expansion_dialog() -> void:
+	var dialog := AcceptDialog.new()
+	add_child(dialog)
+	dialog.title = "Expand your business"
+	dialog.dialog_text = "Buy a boutique in another city for $1,500. Travel costs $250.\nChoose a city below, then walk to Your boutique to purchase it.\nOnly one boutique per city is currently supported."
+	for i in range(3):
+		if i == city: continue
+		var label_text := str(city_names[i]) + (" - Owned" if branches[i] else " - $1,750 total")
+		dialog.add_button(label_text,true,str(i))
+	dialog.custom_action.connect(func(value: StringName):
+		travel(int(str(value)))
+		refresh()
+		save_game()
+		dialog.queue_free()
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(600,220))
