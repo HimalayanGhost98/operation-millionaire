@@ -317,7 +317,15 @@ func _process(dt: float) -> void:
 	if v.length() > 0.1:
 		player.rotation.y = atan2(-move.x,-move.z)
 	animate_person(player,v.length()>0.1,clock*11.0)
-	camera.position = camera.position.lerp(player.position + Vector3(0,4.8,8).rotated(Vector3.UP,yaw)*zoom, minf(dt*8,1.0))
+	var desired := player.position + Vector3(0,4.8,8).rotated(Vector3.UP,yaw)*zoom
+	if not interior:
+		for step in range(1,13):
+			var sample := player.position.lerp(desired,float(step)/12.0)
+			if blocked_at(Vector2(sample.x,sample.z)):
+				desired = player.position.lerp(desired,maxf(0.18,float(step-1)/12.0))
+				desired.y = maxf(desired.y,2.4)
+				break
+	camera.position = camera.position.lerp(desired,minf(dt*12,1.0))
 	camera.look_at(player.position + Vector3(0,0.8,0))
 	map_elapsed += dt
 	if map_elapsed >= 0.12:
@@ -429,7 +437,7 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
-	hud.text="V6.5  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V7.0  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -631,6 +639,9 @@ func build_oceanfront() -> void:
 		var z := float(15-i)*12.0
 		cube(Vector3(-5,0.01,z),Vector3(42,0.12,3),Color("4b555d"))
 		sign_at(Vector3(3,2.5,z),str(i+1)+" Street")
+		if i%5==0:
+			sign_at(Vector3(-2,2.8,z-3),"Atlantic Avenue")
+			sign_at(Vector3(-16,2.8,z-3),"Pacific Avenue")
 		for x in [-25,-7,8,15]:
 			var p := Vector3(x,0,z-6)
 			var skip := false
@@ -643,7 +654,10 @@ func build_oceanfront() -> void:
 			cube(p+Vector3(0,h/2,0),Vector3(5,h,7),colors[i%4].lerp(Color("ddd5c8"),0.65))
 			cube(p+Vector3(0,h,0),Vector3(5.4,0.3,7.4),Color("59636b"))
 			for floor_i in range(1,int(h/2)):
-				cube(p+Vector3(-2.53,floor_i*2,0),Vector3(0.08,0.85,5.6),Color("668e9f"))
+				for side in [-1,1]:
+					for bay in [-1,0,1]:
+						cube(p+Vector3(side*2.53,floor_i*2,bay*1.9),Vector3(0.08,0.85,1.35),Color("668e9f"))
+					cube(p+Vector3(0,floor_i*2,side*3.53),Vector3(3.8,0.85,0.08),Color("668e9f"))
 		if i%2==0:
 			cube(Vector3(20,1.5,z),Vector3(0.15,3,0.15),Color("394b55"))
 			lamps.append(cube(Vector3(20,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba")))
@@ -700,7 +714,7 @@ func coastal_details() -> void:
 	for i in range(12):
 		var wave := cube(Vector3(46+i*0.45,0.015,-6),Vector3(0.13,0.025,390),Color("b3dce0"))
 		surf.append(wave)
-	var pier_z := 12.0
+	var pier_z := 24.0
 	cube(Vector3(48,1.1,pier_z),Vector3(49,0.35,3.2),Color("9d8264"))
 	for i in range(9):
 		var x := 26.0+i*5.5
@@ -708,7 +722,7 @@ func coastal_details() -> void:
 			cube(Vector3(x,0.35,pier_z+side*1.35),Vector3(0.28,2.1,0.28),Color("78634f"))
 	for side in [-1,1]:
 		cube(Vector3(48,2.0,pier_z+side*1.45),Vector3(49,0.12,0.14),Color("a58d72"))
-	sign_at(Vector3(25,3,12),"Fishing Pier")
+	sign_at(Vector3(25,3,pier_z),"Fishing Pier - 14th Street")
 	for i in range(32):
 		var z := float(15-i)*12.0
 		cube(Vector3(18,0.075,z-6),Vector3(1.7,0.04,11.7),Color("777d80"))
