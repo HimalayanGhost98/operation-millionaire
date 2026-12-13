@@ -110,7 +110,8 @@ func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> M
 		var kind := "stone"
 		if color in [Color("424b52"),Color("4b555d")]: kind = "asphalt"
 		elif color == Color("e8d2a0"): kind = "sand"
-		elif color == Color("c4ad92"): kind = "wood"
+		elif color in [Color("c4ad92"),Color("bdb6a7"),Color("b9b7ae")]: kind = "concrete"
+		elif color == Color("9d8264"): kind = "wood"
 		elif color == Color("b78c71"): kind = "brick"
 		if kind != "stone" or color in [Color("aaa79c"),Color("e5d8bf"),Color("e8e3d6"),Color("d2c5b0"),Color("c7d1d0"),Color("ead6b6")]:
 			mat.albedo_texture = surface_texture(kind)
@@ -576,7 +577,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.6-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.7-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -933,6 +934,11 @@ func street_details() -> void:
 	for i in range(32):
 		var z := float(15-i)*12.0
 		for x in [0,-14]:
+			for side in [-1,1]:
+				cube(Vector3(x+side*3.65,0.045,z-6),Vector3(1.9,0.19,8.6),Color("b9b7ae"))
+				cube(Vector3(x+side*2.35,0.075,z-6),Vector3(0.075,0.02,7.4),Color("ddd9ce"))
+			if i%4==0:
+				cube(Vector3(x+2.7,0.09,z-3.4),Vector3(0.28,0.035,0.65),Color("394b55"))
 			for j in range(5):
 				cube(Vector3(x-2+j,0.085,z+1.9),Vector3(0.48,0.02,1.0),Color("ddd9ce"))
 			cube(Vector3(x-3.1,0.1,z-6),Vector3(0.24,0.18,8.0),Color("bdb6a7"))
@@ -961,7 +967,7 @@ func street_details() -> void:
 			canopy.position = p+Vector3(0,1.65,0)
 	for i in range(100):
 		var z := -204.0+i*4.0
-		cube(Vector3(22,0.11,z),Vector3(4.8,0.025,0.045),Color("9e8c76"))
+		cube(Vector3(22,0.11,z),Vector3(4.8,0.025,0.025),Color("aaa79c"))
 
 func coastal_details() -> void:
 	for i in range(12):
@@ -1112,7 +1118,11 @@ func surface_texture(kind: String) -> Texture2D:
 				shade *= 0.91+0.09*sin(float(x)*0.8+sin(float(y)*0.08))
 				if x%32<2: shade *= 0.65
 			elif kind == "asphalt":
-				shade = rng.randf_range(0.66,1.0)
+				shade = rng.randf_range(0.78,1.0)
+				shade *= 0.94+0.06*sin(float(x)*0.17+sin(float(y)*0.13))
+			elif kind == "concrete":
+				shade = rng.randf_range(0.91,1.0)
+				if x%64<2 or y%64<2: shade *= 0.72
 			elif kind == "sand":
 				shade = rng.randf_range(0.88,1.0)
 			img.set_pixel(x,y,Color(shade,shade,shade))
