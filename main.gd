@@ -70,6 +70,10 @@ var map_label: Label
 var map_view: Control
 var yaw := 0.0
 var camera_pitch := 4.8
+var first_person := false
+var head_pitch := 0.0
+var head_yaw := 0.0
+var head_tilt := 0.0
 var map_zoom := 1.4
 var camera_touches := {}
 var map_touches := {}
@@ -308,7 +312,7 @@ func make_ui() -> void:
 	camera_row.position = Vector2(750,170)
 	for i in range(3):
 		var b := Button.new()
-		b.text = ["Map -","Map +","Zoom"][i]
+		b.text = ["Map -","Map +","View"][i]
 		camera_row.add_child(b)
 		b.pressed.connect(camera_command.bind(i))
 	goal_label = Label.new()
@@ -377,16 +381,27 @@ func _process(dt: float) -> void:
 	personal_car.visible = car_owned and not interior
 	car_button.disabled = interior
 	car_button.text = "Exit car" if driving else ("Enter car" if car_owned else "Buy car $800")
-	var desired := player.position + Vector3(0,camera_pitch,8).rotated(Vector3.UP,yaw)*zoom
-	if not interior:
-		for step in range(1,13):
-			var sample := player.position.lerp(desired,float(step)/12.0)
-			if blocked_at(Vector2(sample.x,sample.z)):
-				desired = player.position.lerp(desired,maxf(0.18,float(step-1)/12.0))
-				desired.y = maxf(desired.y,2.4)
-				break
-	camera.position = camera.position.lerp(desired,minf(dt*12,1.0))
-	camera.look_at(player.position + Vector3(0,0.8,0))
+	if first_person and not driving:
+		player.hide()
+		head_yaw = lerp_angle(head_yaw,yaw,minf(dt*14.0,1.0))
+		var bob := sin(clock*10.0)*0.025*minf(move.length(),1.0)
+		camera.position = player.position+Vector3(0,1.62+bob,0)
+		camera.rotation = Vector3(head_pitch,head_yaw,head_tilt)
+		head_tilt = lerpf(head_tilt,0.0,minf(dt*8.0,1.0))
+		camera.fov = lerpf(camera.fov,clampf(75.0*zoom,48.0,95.0),minf(dt*10.0,1.0))
+	else:
+		player.visible = not driving
+		camera.fov = lerpf(camera.fov,75.0,minf(dt*10.0,1.0))
+		var desired := player.position + Vector3(0,camera_pitch,8).rotated(Vector3.UP,yaw)*zoom
+		if not interior:
+			for step in range(1,13):
+				var sample := player.position.lerp(desired,float(step)/12.0)
+				if blocked_at(Vector2(sample.x,sample.z)):
+					desired = player.position.lerp(desired,maxf(0.18,float(step-1)/12.0))
+					desired.y = maxf(desired.y,2.4)
+					break
+		camera.position = camera.position.lerp(desired,minf(dt*12,1.0))
+		camera.look_at(player.position + Vector3(0,0.8,0))
 	map_elapsed += dt
 	if map_elapsed >= 0.18:
 		map_elapsed = 0.0
@@ -561,7 +576,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5.4-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.5-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -759,7 +774,11 @@ func _input(event: InputEvent) -> void:
 				zoom = clampf(zoom/gesture_ratio(camera_touches,event),0.45,2.0)
 			else:
 				yaw -= event.relative.x*0.008
-				camera_pitch = clampf(camera_pitch+event.relative.y*0.035,2.0,12.0)
+				if first_person:
+					head_pitch = clampf(head_pitch-event.relative.y*0.006,-1.1,1.1)
+					head_tilt = clampf(-event.relative.x*0.001,-0.025,0.025)
+				else:
+					camera_pitch = clampf(camera_pitch+event.relative.y*0.035,2.0,12.0)
 				camera_touches[event.index] = event.position
 
 func gesture_ratio(touches: Dictionary,event: InputEventScreenDrag) -> float:
@@ -781,7 +800,12 @@ func move_stick(p: Vector2) -> void:
 func camera_command(i: int) -> void:
 	if i==0: map_zoom = maxf(0.55,map_zoom/1.3)
 	elif i==1: map_zoom = minf(4.0,map_zoom*1.3)
-	else: zoom = 0.72 if zoom > 0.9 else 1.0
+	else:
+		first_person = not first_person
+		head_yaw = yaw
+		head_pitch = 0.0
+		zoom = 1.0
+		notice.text = "First-person view" if first_person else "Third-person view"
 	map_view.queue_redraw()
 func map_point(p: Vector3) -> Vector2:
 	return Vector2(75,75)+Vector2(p.x-player.position.x,p.z-player.position.z)*map_zoom*1.25
