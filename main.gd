@@ -549,7 +549,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.5-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.5.1-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -1415,10 +1415,13 @@ func show_geo_3d() -> void:
 	var dialog := AcceptDialog.new()
 	add_child(dialog)
 	dialog.title = "3D Oceanfront | geographic reconstruction"
+	var layout := VBoxContainer.new()
+	dialog.add_child(layout)
 	var holder := SubViewportContainer.new()
-	holder.custom_minimum_size = Vector2(650,400)
+	holder.custom_minimum_size = Vector2(650,300)
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.stretch = true
-	dialog.add_child(holder)
+	layout.add_child(holder)
 	var viewport := SubViewport.new()
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
@@ -1428,10 +1431,10 @@ func show_geo_3d() -> void:
 	viewport.add_child(root)
 	var camera := Camera3D.new()
 	root.add_child(camera)
-	camera.position = Vector3(110,170,150)
+	camera.position = Vector3(65,85,95)
 	camera.look_at(Vector3(0,0,0))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 420
+	camera.size = 95
 	camera.far = 800
 	camera.current = true
 	var light := DirectionalLight3D.new()
@@ -1544,10 +1547,12 @@ func show_geo_3d() -> void:
 	)
 	timer.start()
 	var controls := HBoxContainer.new()
-	dialog.add_child(controls)
+	layout.add_child(controls)
+	controls.alignment = BoxContainer.ALIGNMENT_CENTER
 	for label in ["North","South","West","East","Zoom +","Zoom -","Rotate"]:
 		var button := Button.new()
 		button.text = label
+		button.custom_minimum_size = Vector2(65,36)
 		controls.add_child(button)
 		button.pressed.connect(func():
 			match label:
@@ -1563,11 +1568,11 @@ func show_geo_3d() -> void:
 		)
 	var summary := Label.new()
 	summary.text = "%d buildings | %d road segments | approximate heights" % [building_count,road_count]
-	dialog.add_child(summary)
+	layout.add_child(summary)
 	dialog.get_ok_button().text = "Close preview | OpenStreetMap ODbL"
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(690,460))
+	dialog.popup_centered(Vector2i(690,440))
 
 func geo_triangle(st: SurfaceTool,a: Vector2,b: Vector2,c: Vector2,h: float) -> void:
 	for p in [a,b,c]:
