@@ -29,7 +29,6 @@ var venture_staff := [false,false,false]
 var venture_profit := [0,0,0]
 var venture_manual := [0,0,0]
 var venture_rentals := 0
-var graphics_quality := 1
 var coastal_sky: ProceduralSkyMaterial
 var graphics_mode := 1
 var economy_reserve := 0
@@ -172,6 +171,7 @@ func _ready() -> void:
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_SKY
 	var atmosphere := ProceduralSkyMaterial.new()
+	coastal_sky = atmosphere
 	atmosphere.sky_top_color = Color("477fae")
 	atmosphere.sky_horizon_color = Color("d1e4eb")
 	atmosphere.ground_bottom_color = Color("7a858c")
@@ -715,7 +715,6 @@ func load_game() -> void:
 		venture_profit = venture_values(data.get("venture_profit",[]),0)
 		venture_manual = venture_values(data.get("venture_manual",[]),0)
 		venture_rentals = maxi(0,int(data.get("venture_rentals",0)))
-		graphics_quality = clampi(int(data.get("graphics_quality",1)),0,2)
 		graphics_mode = clampi(int(data.get("graphics_mode",1)),0,2)
 		economy_reserve = maxi(0,int(data.get("economy_reserve",0)))
 		driving = false
@@ -804,10 +803,6 @@ func menu_action(id: int) -> void:
 		23:
 			show_geo_3d()
 			return
-		24:
-			graphics_quality = (graphics_quality+1)%3
-			apply_graphics()
-			notice.text = "Graphics: "+["Performance","Balanced","High"][graphics_quality]
 		24:
 			graphics_mode = (graphics_mode+1)%3
 			apply_graphics()
@@ -1775,13 +1770,13 @@ func show_geo_3d() -> void:
 	light.rotation_degrees = Vector3(-55,-35,0)
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
-	coastal_sky = ProceduralSkyMaterial.new()
-	coastal_sky.sky_top_color = Color("477da8")
-	coastal_sky.sky_horizon_color = Color("d3e6eb")
-	coastal_sky.ground_bottom_color = Color("6f777b")
-	coastal_sky.ground_horizon_color = Color("c2cbd0")
+	var preview_sky := ProceduralSkyMaterial.new()
+	preview_sky.sky_top_color = Color("477da8")
+	preview_sky.sky_horizon_color = Color("d3e6eb")
+	preview_sky.ground_bottom_color = Color("6f777b")
+	preview_sky.ground_horizon_color = Color("c2cbd0")
 	var sky_resource := Sky.new()
-	sky_resource.sky_material = coastal_sky
+	sky_resource.sky_material = preview_sky
 	env.environment.sky = sky_resource
 	env.environment.background_mode = Environment.BG_SKY
 	env.environment.background_color = Color("a9d9e8")
@@ -2145,8 +2140,3 @@ func apply_graphics() -> void:
 	if is_instance_valid(notice):
 		notice.text = "Graphics: "+["Performance","Balanced","High"][graphics_mode]
 
-func apply_graphics() -> void:
-	sun_light.shadow_enabled = graphics_quality>0
-	sun_light.directional_shadow_max_distance = 24.0 if graphics_quality==1 else 48.0
-	camera.far = [65.0,85.0,115.0][graphics_quality]
-	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_quality==2 else Viewport.MSAA_DISABLED
