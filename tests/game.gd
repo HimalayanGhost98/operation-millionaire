@@ -282,6 +282,7 @@ func run() -> void:
 			if not game.guiding: break
 			game._process(.12)
 		check(game.life.nearby()==i,"Door route "+str(i))
+		game.life.phase_offset=fposmod(45-game.clock,180)
 		game.context_action()
 		check(game.interior and game.life.inside==i,"Enter "+str(i))
 		game.direction=Vector2.UP
@@ -368,6 +369,14 @@ func run() -> void:
 	tap.pressed=true
 	game._input(tap)
 	check(not game.life.photo and game.hud.is_visible_in_tree(),"Exit photo mode")
+	game.player.position=game.life.doors[7]
+	game.life.phase_offset=fposmod(120-game.clock,180)
+	game.context_action()
+	check(game.phone.visible and not game.interior and not game.life.routine(1),"Bank closed and night crowd")
+	game.phone_action(game.life.wait_until.bind(7))
+	game.context_action()
+	check(game.life.inside==7,"Wait and enter bank")
+	game.car_key()
 	game.player.position=game.shore.seats[0]
 	game.context_action()
 	game._process(.1)

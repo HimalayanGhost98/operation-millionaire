@@ -124,7 +124,7 @@ func prompt():
 		if g.player.position.distance_to(Vector3(0,0,-2))<2.45: return PLACES[inside]+" • Service"
 		return ""
 	var i=nearby()
-	if i>=0: return "Enter "+PLACES[i]
+	if i>=0: return "Enter "+PLACES[i] if is_open(i) else "Closed • Hours"
 	if g.nearest()<0 and g.nearby_venture()<0 and g.nearby_local_branch()<0:
 		var n=neighbor()
 		if n>=0: return "Talk • "+FIRST[n]
@@ -140,11 +140,16 @@ func use():
 		return true
 	var i=nearby()
 	if i>=0:
-		enter(i)
+		if not is_open(i): g.show_phone("Hours")
+		else: enter(i)
 		return true
 	return false
 
 func page(name,items):
+	if name=="Hours" and nearby()>=0:
+		var i=nearby()
+		items["Wait until open"]=wait_until.bind(i)
+		return "%s   /   %02d:00 – %02d:00   /   Local time %02d:00"%[PLACES[i],HOURS[i][0],HOURS[i][1],hour()]
 	var details=lifestyle(name,items)
 	if details!="": return details
 	var fish_info=g.shore.shop(name,items)
@@ -250,7 +255,7 @@ func conversation(name,items):
 	if speaker==16: items["Tackle and passes"]="Pier"
 	if role==3: items["Discuss pricing"]=negotiate
 	if role==2: items["Take delivery"]=accept_job
-	return ROLES[role]+"   /   "+("Evening!" if fmod(g.clock,180)>110 else "Hey there!")+" "+("Storm today. Keep dry." if g.market_event==2 else "Need a hand around the beach?")
+	return ROLES[role]+"   /   "+("Evening!" if hour()>=17 or hour()<6 else "Hey there!")+" "+("Storm today. Keep dry." if g.market_event==2 else "Need a hand around the beach?")
 
 func advice(role):
 	g.notice.text=TIPS[role]
@@ -352,6 +357,7 @@ func exert(distance,dt):
 	stamina=clampf(stamina+(dt*9 if distance<.01 else -distance*.3),0,100)
 
 func next_day():
+	phase_offset=fposmod(22.5-g.clock,180)
 	state.food=maxi(0,state.food-12)
 	state.energy=maxi(0,int(state.energy)-10)
 	record("Closed for the day")
@@ -359,3 +365,25 @@ func next_day():
 func shift_bonus():
 	if state.food>=90 and state.energy>=90 and stamina>20: return 15
 	return 0
+
+# Match the V10 light cycle. Financial days still close only at the player's request.
+const HOURS=[[0,24],[7,22],[0,24],[9,21],[6,18],[10,23],[0,24],[9,17],[9,20]]
+var phase_offset:=0.0
+
+func hour():
+	return int(fmod(g.clock+phase_offset,180)/7.5+6)%24
+
+func is_open(i):
+	return hour()>=HOURS[i][0] and hour()<HOURS[i][1]
+
+func wait_until(i):
+	phase_offset=fposmod((HOURS[i][0]-6)*7.5-g.clock,180)
+	g.notice.text=PLACES[i]+" is open. Tap Enter."
+
+func routine(i):
+	var h=hour()
+	if h<6 or h>=22: return i%3==0
+	if g.market_event==2 and i%2==0: return false
+	if i%6==1 and h>=10 and h<16: return false
+	if i%6==0 and h<9: return false
+	return true

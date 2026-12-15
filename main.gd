@@ -896,13 +896,13 @@ func _process(dt: float) -> void:
 	notice.modulate.a=minf(1.0,notice_seconds*2.0)
 	for i in range(surf.size()):
 		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
-	var night := night_override or fposmod(clock,180.0)>135.0
+	var night := night_override or fposmod(clock+life.phase_offset,180.0)>135.0
 	sun_light.light_energy = lerpf(sun_light.light_energy,0.085 if night else (0.38 if market_event==2 else 0.82),minf(dt,1.0))
 	sky.fog_density = 0.013 if market_event==2 else 0.0023
 	# Avoid rebuilding the sky radiance map every frame in steady daylight.
 	sky_elapsed += dt
 	if sky_elapsed >= 0.12:
-		var phase := fposmod(clock,180.0)
+		var phase := fposmod(clock+life.phase_offset,180.0)
 		materials[Color("fff1ba")].emission_energy_multiplier = 1.6 if night else 0.12
 		var sunset := smoothstep(112.0,130.0,phase)*(1.0-smoothstep(135.0,146.0,phase))
 		sun_light.light_color = Color("95b6ec") if night else Color("ffebd0").lerp(Color("ff9147"),sunset)
@@ -1020,7 +1020,7 @@ func _process(dt: float) -> void:
 		var pace := 0.8+i*0.03
 		var forward := -walker.basis.z
 		walker.position = Vector3(3.83 if i%2==0 else -3.83,0,fposmod(clock*pace*forward.z+i*23.25+4,372)-192)
-		walker.visible = not interior and walker.position.distance_squared_to(player.position) < (625.0 if graphics_mode == 0 else 3025.0)
+		walker.visible = not interior and walker.position.distance_squared_to(player.position) < (625.0 if graphics_mode == 0 else 3025.0) and life.routine(i)
 		if walker.visible:
 			animate_person(walker,true,pace)
 	var nearest_engine := 18.0
@@ -1663,6 +1663,7 @@ func draw_map() -> void:
 	map_view.draw_circle(route,5,MINT)
 	map_view.draw_arc(center,70,0,TAU,64,MINT,1.4,true)
 	map_view.draw_string(ThemeDB.fallback_font,Vector2(70,19),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
+	summary.text="D%d   %02d:00"%[day,life.hour()]
 	gps.text = "Inside shop" if interior else "%s  %d m" % [nav_names[destination],roundi(player.position.distance_to(destinations[destination]))]
 	var forward := Vector2(-sin(player.rotation.y),-cos(player.rotation.y))
 	var side := forward.orthogonal()
