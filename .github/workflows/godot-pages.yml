@@ -31,11 +31,11 @@ jobs:
           set -euo pipefail
           test -s main.gd
           # glTF previews require texture storage, unavailable in the dummy renderer.
-          if ! command -v xvfb-run >/dev/null; then
+          if ! command -v xvfb-run >/dev/null || ! compgen -G "/usr/share/vulkan/icd.d/lvp*.json" >/dev/null; then
             sudo apt-get update
-            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers
           fi
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --audio-driver Dummy --path . --import 2>&1 | tee /tmp/import.log
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --rendering-driver opengl3 --audio-driver Dummy --path . --import 2>&1 | tee /tmp/import.log
           if grep -q 'ERROR:' /tmp/import.log; then exit 1; fi
           godot --headless --path . --script main.gd --check-only
           python3 tests/import_packs.py
