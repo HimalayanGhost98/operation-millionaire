@@ -276,7 +276,7 @@ func _ready() -> void:
 		walkers.append(n)
 		n.rotation.y = PI if i%2==0 else 0.0
 	for i in range(10):
-		var car := vehicles.build(i%6)
+		var car := vehicles.build([0,1,7,4,5,0,8,3,5,2][i],false)
 		car.position = Vector3(-0.95 if i%2==0 else 0.95,0,i*37.2-192)
 		add_child(car)
 		contact_shadow(car,1.05,1.75)
@@ -697,7 +697,7 @@ func phone_action(id: Variant) -> void:
 		show_phone(id)
 		return
 	close_phone()
-	if id>=48 and id<=56:
+	if id>=48 and id<50+Vehicle.COST.size():
 		deal(-1 if id==48 else (-2 if id==49 else id-50))
 		return
 	if id>=70 and id<=75:
@@ -1062,6 +1062,7 @@ func _process(dt: float) -> void:
 			car.position = target
 		elif car.visible: Vehicle.roll(car,0,0,true)
 		car.visible = not interior and car.position.distance_squared_to(player.position)<view_limit*view_limit
+		if car.visible: Vehicle.detail_level(car,car.position.distance_squared_to(player.position)<(324. if graphics_mode==0 else 961.))
 		if car.visible and not blocked: nearest_engine=minf(nearest_engine,car.position.distance_to(player.position))
 	traffic_audio.volume_db=lerpf(traffic_audio.volume_db,-60.0 if interior or driving else -25.0-nearest_engine*1.9,minf(1,dt*5))
 	traffic_audio.pitch_scale=1.45-nearest_engine*0.021
@@ -2706,7 +2707,7 @@ func show_geo_3d() -> void:
 	for route in routes:
 		if traffic.size()>=12: break
 		if route.size()<2: continue
-		var car := vehicles.build(traffic.size()%6)
+		var car := vehicles.build(traffic.size()%6,false)
 		car.scale = Vector3.ONE*0.5
 		root.add_child(car)
 		traffic.append(car)

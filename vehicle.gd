@@ -8,11 +8,20 @@ const MODELS := [
 	preload("res://assets/kenney/sedan-sports.glb"),
 	preload("res://assets/kenney/truck.glb"),
 	preload("res://assets/kenney/van.glb"),
-	preload("res://assets/kenney/taxi.glb")
+	preload("res://assets/kenney/taxi.glb"), null, preload("res://assets/kenney/hatchback.glb"),preload("res://assets/kenney/sedan.glb")
 ]
-const NAMES := ["Sedan","SUV","Sport","Pickup","Cargo van","Taxi","Motorcycle"]
-const COST := [800,2400,7800,3300,4500,1850,1250]
-const MAX_SPEED := [13,12,19,12,10,14,16]
+const FLEET=preload("res://assets/motors/fleet.glb")
+const PAINT=preload("res://coachwork.gdshader")
+const NAMES := ["Sedan","SUV","Sport GT","Pickup","Cargo van","Taxi","Motorcycle","Hatchback","Executive"]
+const SHELLS:=["Touring","SUV","GT","Pickup","Van","Taxi","","Compact","Executive"]
+const DEFAULT_PAINT:=["2a6190","e8e4dc","c72537","802b30","e2e8ec","eca323","db4129","2f9882","242e42"]
+const TRACK:=[.82,.88,.976,.89,.89,.82,.1,.749,.851]
+const AXLE:=[1.382,1.45,1.4,1.54,1.597,1.371,.78,1.161,1.525]
+const RADIUS:=[.348,.39,.384,.394,.385,.35,.3,.317,.356]
+static var meshes:={}
+
+const COST := [800,2400,7800,3300,4500,1850,1250,625,16200]
+const MAX_SPEED := [13,12,19,12,10,14,16,13,18]
 const BIKE := 6
 
 func part(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:
@@ -96,45 +105,94 @@ func motorcycle() -> Node3D:
 	glow.emission=Color("fff2ba")
 	return bike
 
-func build(index: int) -> Node3D:
-	var car := Node3D.new()
-	var model := motorcycle() if index==BIKE else MODELS[index].instantiate() as Node3D
+static func load_fleet():
+	if not meshes.is_empty(): return
+	var root=FLEET.instantiate()
+	for m in root.get_children(): meshes[str(m.name)]=m.mesh
+	root.free()
+
+func build(index:int,detail:=true)->Node3D:
+	load_fleet()
+	var car:=Node3D.new()
+	var model:=motorcycle() if index==BIKE else Node3D.new()
+	model.name="Frame"
 	car.add_child(model)
-	model.rotation.y = PI
-	model.position.y = 0.065
-	model.scale = Vector3.ONE*0.91
-	var wheels := []
-	for n in model.get_children():
-		if n.name.begins_with("wheel-"):
-			wheels.append(n)
-			n.set_meta("rest",n.basis)
-	car.set_meta("wheels",wheels)
-	car.set_meta("angle",0.0)
-	var lens := BoxMesh.new()
-	lens.size = Vector3(0.35,0.048,0.055)
-	var stop := part(car,lens,Vector3(0,0.72,1.16),Color.RED)
-	stop.name = "Brake"
-	if index!=BIKE:
-		var body := model.get_node("body") as MeshInstance3D
-		if not finish:
-			finish=ShaderMaterial.new()
-			finish.shader=FINISH
-			finish.set_shader_parameter("palette",body.mesh.surface_get_material(0).albedo_texture)
-		body.material_override=finish
-		stop.position.z = -0.91*(body.position.z+body.get_aabb().position.z)
+	model.rotation.y=PI
+	model.position.y=.065
+	var ratio:=.86 if index!=BIKE else .91
+	model.scale=Vector3.ONE*ratio
+	var wheels:=[]
+	var mat:=ShaderMaterial.new()
+	mat.shader=PAINT
+	mat.set_shader_parameter("lacquer",Color(DEFAULT_PAINT[index]))
+	car.set_meta("paint",mat)
+	car.set_meta("type",index)
+	car.set_meta("radius",RADIUS[index]*ratio)
+	if index==BIKE:
+		for n in model.get_children():
+			if n.name.begins_with("wheel-"): wheels.append(n)
 	else:
-		stop.position = Vector3(0,0.82,0.86)
-	var mat := stop.material_override as StandardMaterial3D
-	mat.emission_enabled = true
-	mat.emission = Color("ff1505")
-	mat.emission_energy_multiplier = 3.0
+		var body:=MeshInstance3D.new()
+		body.mesh=meshes[SHELLS[index]]
+		body.material_override=mat
+		body.name="Body"
+		model.add_child(body)
+		for side in [-1,1]:
+			for end in [1,-1]:
+				var pivot:=MeshInstance3D.new()
+				pivot.mesh=meshes.Alloy
+				pivot.material_override=mat
+				pivot.name=("wheel-front" if end==1 else "wheel-back")+str(side)
+				model.add_child(pivot)
+				if side<0: pivot.rotation.y=PI
+				pivot.position=Vector3(side*TRACK[index],RADIUS[index],end*AXLE[index])
+				pivot.scale=Vector3(.83,1.,1.)*float(RADIUS[index])/.384
+				pivot.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				wheels.append(pivot)
+		if not detail:
+			var distant=MODELS[index].instantiate()
+			distant.name="Distant"
+			car.add_child(distant)
+			distant.rotation.y=PI
+			distant.scale=Vector3(.98,.98,1.24)
+			distant.position.y=.062
+			distant.hide()
+			if not finish:
+				finish=ShaderMaterial.new()
+				finish.shader=FINISH
+				finish.set_shader_parameter("palette",distant.get_node("body").mesh.surface_get_material(0).albedo_texture)
+			distant.get_node("body").material_override=finish
+	for wheel in wheels: wheel.set_meta("rest",wheel.basis)
+	car.set_meta("wheels",wheels)
+	car.set_meta("angle",0.)
+	var lens:=BoxMesh.new()
+	lens.size=Vector3(.31,.044,.042)
+	var stop:=part(car,lens,Vector3(0,.75,.86),Color.RED)
+	stop.name="Brake"
+	if index!=BIKE:
+		var bounds:AABB=meshes[SHELLS[index]].get_aabb()
+		stop.position=Vector3(0,.69,-bounds.position.z*ratio)
+		if index==2: stop.position=Vector3(0,.89,1.51)
+	var led:=stop.material_override as StandardMaterial3D
+	led.emission_enabled=true
+	led.emission=Color("ff1505")
+	led.emission_energy_multiplier=3.
 	stop.hide()
 	return car
 
-static func roll(car: Node3D, distance: float, steer: float = 0.0, braking: bool = false) -> void:
-	var angle := fposmod(float(car.get_meta("angle"))+distance/0.273,TAU)
+static func detail_level(car:Node3D,close:bool):
+	var proxy=car.get_node_or_null("Distant")
+	if not proxy or proxy.visible!=close: return
+	proxy.visible=not close
+	car.get_node("Frame").visible=close
+
+static func roll(car:Node3D,distance:float,steer:=0.,braking:=false):
+	var angle:=fposmod(float(car.get_meta("angle"))+distance/float(car.get_meta("radius")),TAU)
 	car.set_meta("angle",angle)
 	for wheel in car.get_meta("wheels"):
-		var turn := steer if wheel.name.begins_with("wheel-front") else 0.0
-		wheel.basis = Basis(Vector3.UP,turn)*Basis(Vector3.RIGHT,angle)*wheel.get_meta("rest")
-	car.get_node("Brake").visible = braking
+		var turn:=steer if wheel.name.begins_with("wheel-front") else 0.
+		wheel.basis=Basis(Vector3.UP,turn)*Basis(Vector3.RIGHT,angle)*wheel.get_meta("rest")
+	var light=car.get_node("Brake")
+	if light.visible!=braking:
+		light.visible=braking
+		car.get_meta("paint").set_shader_parameter("stop_light",float(braking))

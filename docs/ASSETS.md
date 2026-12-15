@@ -27,3 +27,16 @@ Unmodified Ogg recordings in assets/coast from [Minetest Game](https://github.co
 - [Laughing gull, Larus atricilla](https://commons.wikimedia.org/wiki/File:Larus_atricilla.ogg) by Tony Phillips under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resampled to mono 24 kHz as gull.ogg.
 - [Godot Truck Town engine.wav](https://github.com/godotengine/godot-demo-projects/blob/64e8cd6dd1495acf1dfa1461d632b9b18abeab0e/3d/truck_town/vehicles/engine.wav) under the [MIT license](TRUCK-TOWN-LICENSE.md). Original WAV with forward looping.
 - Original code generates the fishing ratchet and register cues. Original vector artwork and geometric models use the five provided images as visual references. The game contains no copies of the photographs. The restaurant uses a fictional name.
+
+## V12 road vehicles and animation
+
+- [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept), © 2024 Darmstadt Graphics Group GmbH, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Sport GT body and shared wheel geometry in `assets/motors/fleet.glb` are adaptations. We reduced triangle counts, removed branding textures, license plate, emblem and hidden components, separated the wheels, replaced materials, and reindexed the mesh. No Khronos graphics, logos or brand endorsements are included. The remaining car shells and finish shader are original. The textures and material variants of the source GLB are unnecessary. Rebuild using Blender 4.3 and Python with NumPy.
+
+```sh
+blender -b -P tools/reduce_concept.py -- CarConcept.glb /tmp/concept.json
+python3 tools/fleet.py /tmp/concept.json
+```
+
+- The distant traffic hatchback is the CC0 hatchback-sports model from the pinned Kenney Car Kit 3.1 mirror above. Existing Kenney cars are retained for distant traffic.
+- The original Quaternius Standard archives supply ten additional CC0 clips for both character rigs. The importer retains rotations. Foot height, direction and upper-body adjustments happen in the game.
+- Three horns and impact_2.wav from [Godot Truck Town](https://github.com/godotengine/godot-demo-projects/tree/64e8cd6dd1495acf1dfa1461d632b9b18abeab0e/3d/truck_town/vehicles) use the same [MIT license](TRUCK-TOWN-LICENSE.md) as the engine sample.
