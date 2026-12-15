@@ -103,7 +103,7 @@ def animate(data, binary, archive):
         return copied[index]
 
     for clip in src['animations']:
-        if clip['name'] not in ('Idle_Loop', 'Walk_Loop'):
+        if clip['name'] not in ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Driving_Loop', 'Sitting_Idle_Loop', 'Idle_Talking_Loop'):
             continue
         channels, samplers = [], []
         for channel in clip['channels']:
@@ -117,11 +117,11 @@ def animate(data, binary, archive):
             samplers.append(dict(input=transfer(sampler['input']), output=transfer(sampler['output'])))
         assert len(channels) >= 20
         data['animations'].append(dict(name=clip['name'], channels=channels, samplers=samplers))
-    assert len(data['animations']) == 2
+    assert len(data['animations']) == 6
 
 
 city = pack('Downtown City MegaKit', 'city')
-for name, model in [('brick', 'Building_Small_1'), ('tower', 'Building_Medium_2_001')]:
+for name, model in [('brick', 'Building_Small_1'), ('tower', 'Building_Medium_2_001'), ('hotel', 'Building_Large_2'), ('planter', 'Prop_Planter_Single'), ('cooler', 'Prop_ACUnit')]:
     save(name, *load(city, 'Exports/glTF (Godot)/' + model + '.gltf'))
 actor, raw = load(pack('Universal Base Characters', 'characters'), 'Godot - UE/Superhero_Male_FullBody.gltf')
 outfit(actor, raw)

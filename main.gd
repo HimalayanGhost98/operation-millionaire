@@ -149,7 +149,10 @@ func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> M
 		if kind != "stone" or color in [Color("aaa79c"),Color("e5d8bf"),Color("e8e3d6"),Color("d2c5b0"),Color("c7d1d0"),Color("ead6b6")]:
 			mat.albedo_texture = surface_texture(kind)
 			mat.uv1_triplanar = true
-			mat.uv1_scale = Vector3(0.7,0.7,0.7)
+			mat.uv1_scale = Vector3.ONE*(0.29 if kind in ["concrete","asphalt","sand"] else 0.52)
+		if color == Color("fff1ba"):
+			mat.emission_enabled = true
+			mat.emission = Color("ffd28d")
 		materials[color] = mat
 	m.material_override = materials[color]
 	if parent == null: parent = world if is_instance_valid(world) else self
@@ -185,7 +188,11 @@ func _ready() -> void:
 	env.environment.sky = sky_resource
 	env.environment.background_color = Color("9bd5e8")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color.WHITE
+	env.environment.ambient_light_color = Color("e4efff")
+	env.environment.fog_enabled = true
+	env.environment.fog_density = 0.004
+	env.environment.fog_sky_affect = 0.15
+	env.environment.fog_light_color = Color("b3d3df")
 	env.environment.ambient_light_energy = 0.32
 	add_child(env)
 	sky = env.environment
@@ -195,7 +202,8 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 28.0
 	sun.shadow_bias = 0.08
-	sun.light_energy = 0.52
+	sun.light_energy = 0.82
+	sun.light_color = Color("ffe7c6")
 	sun_light = sun
 	world = Node3D.new()
 	add_child(world)
@@ -266,6 +274,9 @@ func rounded(pos: Vector3, scale_v: Vector3, tint: Color, parent: Node3D) -> Mes
 	return m
 const RESIDENT := preload("res://assets/quaternius/resident.gltf")
 const BRICK := preload("res://assets/quaternius/brick.gltf")
+const HOTEL := preload("res://assets/quaternius/hotel.gltf")
+const PLANTER := preload("res://assets/quaternius/planter.gltf")
+const COOLER := preload("res://assets/quaternius/cooler.gltf")
 const TOWER := preload("res://assets/quaternius/tower.gltf")
 
 func person(n: Node3D) -> void:
@@ -288,7 +299,7 @@ func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
 		animator.speed_scale = clampf(speed*0.515625,0.25,1.65)
 
 func downtown_building(p: Vector3, tall: bool) -> void:
-	var building := (TOWER if tall else BRICK).instantiate() as Node3D
+	var building := (HOTEL if p.x == 15 else (TOWER if tall else BRICK)).instantiate() as Node3D
 	var facade := building.get_child(0) as MeshInstance3D
 	var bounds := facade.get_aabb()
 	# Center the off-axis kit pivot on the existing collision lot.
@@ -300,6 +311,7 @@ func downtown_building(p: Vector3, tall: bool) -> void:
 	else:
 		building.scale = Vector3(7.0/bounds.size.x,0.43,5.0/bounds.size.z)
 		building.rotation.y = PI/2 if p.x < 0 else -PI/2
+	building.scale.y *= 0.90+0.18*absf(sin(p.z+p.x))
 	building.position = p
 	world.add_child(building)
 
@@ -444,19 +456,24 @@ func _process(dt: float) -> void:
 	for i in range(surf.size()):
 		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
 	var night := night_override or fposmod(clock,180.0)>135.0
-	sun_light.light_energy = lerpf(sun_light.light_energy,0.18 if night else 0.40,minf(dt,1.0))
+	sun_light.light_energy = lerpf(sun_light.light_energy,0.085 if night else 0.82,minf(dt,1.0))
 	# Avoid rebuilding the sky radiance map every frame in steady daylight.
 	sky_elapsed += dt
 	if sky_elapsed >= 0.12:
-		var top := Color("14243d") if night else Color("477da8")
-		var horizon := Color("48566b") if night else Color("d3e6eb")
+		var phase := fposmod(clock,180.0)
+		materials[Color("fff1ba")].emission_energy_multiplier = 1.6 if night else 0.12
+		var sunset := smoothstep(112.0,130.0,phase)*(1.0-smoothstep(135.0,146.0,phase))
+		sun_light.light_color = Color("95b6ec") if night else Color("ffebd0").lerp(Color("ff9147"),sunset)
+		sky.fog_light_color = Color("213450") if night else Color("bbd9e5").lerp(Color("f6a178"),sunset)
+		var top := Color("14243d") if night else Color("3686c7")
+		var horizon := Color("48566b") if night else Color("d3e6eb").lerp(Color("ffb276"),sunset)
 		if coastal_sky.sky_top_color != top or coastal_sky.sky_horizon_color != horizon:
 			var weight := 1.0-exp(-sky_elapsed)
 			if absf(coastal_sky.sky_top_color.b-top.b) < 0.002: weight = 1.0
 			coastal_sky.sky_top_color = coastal_sky.sky_top_color.lerp(top,weight)
 			coastal_sky.sky_horizon_color = coastal_sky.sky_horizon_color.lerp(horizon,weight)
 		sky_elapsed = 0.0
-	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.32 if night else 0.40,minf(dt,1.0))
+	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.22 if night else 0.52,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
 	if guiding:
@@ -1115,8 +1132,8 @@ func build_oceanfront() -> void:
 				if p.distance_to(site)<8.0: skip = true
 			if skip: continue
 			obstacles.append(Rect2(p.x-2.8,p.z-3.8,5.6,7.6))
-			if (i+int(x))%3 == 0 or (x == -7 and absf(p.z) < 12):
-				downtown_building(p,i%2 == 0)
+			if x != -25 or i%3 == 0:
+				downtown_building(p,(i+int(x))%2 == 0)
 				continue
 			var h := float(3+(i*7+int(x+25))%9)
 			if x==15: h += 5
@@ -1156,6 +1173,12 @@ func street_details() -> void:
 			cube(Vector3(x-3.1,0.1,z-6),Vector3(0.24,0.18,8.0),Color("bdb6a7"))
 			cube(Vector3(x+3.1,0.1,z-6),Vector3(0.24,0.18,8.0),Color("bdb6a7"))
 		if i%2==0:
+			var tree_pos := Vector3(3.02 if i%4==0 else -2.96,0.12,z-3.6)
+			var pot := PLANTER.instantiate() as Node3D
+			world.add_child(pot)
+			pot.position = tree_pos
+			pot.scale = Vector3.ONE*0.44
+			build_coastal_palm(tree_pos)
 			var p := Vector3(25,0,z-5)
 			build_coastal_palm(p)
 			cube(Vector3(21,0.45,z-4),Vector3(1.7,0.16,0.55),Color("987655"))
@@ -1185,6 +1208,12 @@ func coastal_details() -> void:
 		var wave := cube(Vector3(46+i*0.45,0.015,-6),Vector3(0.08,0.025,390),Color("b3dce0"))
 		surf.append(wave)
 	var pier_z := 24.0
+	for pier_x in [28,40,52,64]:
+		for side in [-1,1]:
+			cube(Vector3(pier_x,2.48,pier_z+side*1.42),Vector3(0.12,2.48,0.12),Color("354948"))
+			lamps.append(cube(Vector3(pier_x,3.8,pier_z+side*1.42),Vector3(0.34,0.32,0.34),Color("fff1ba")))
+	for step in 8:
+		cube(Vector3(20.55+step*0.39,0.08+0.15*step,pier_z),Vector3(0.4,0.16,3.2),Color("9d8264"))
 	cube(Vector3(48,1.1,pier_z),Vector3(49,0.35,3.2),Color("9d8264"))
 	for i in range(9):
 		var x := 26.0+i*5.5
@@ -1206,7 +1235,12 @@ func neptune_limb(a: Vector3,b: Vector3,width: float,tint: Color) -> void:
 
 func build_neptune() -> void:
 	var p := Vector3(24,0,-180)
-	var bronze := Color("78877b")
+	var bronze := Color("478c81")
+	sign_at(p+Vector3(-2,1.5,0),"KING NEPTUNE")
+	for j in 12:
+		var angle := TAU*j/12.0
+		var rim := cube(p+Vector3(cos(angle)*3.25,0.24,sin(angle)*3.25),Vector3(0.28,0.38,1.74),Color("ded3bb"))
+		rim.rotation.y = -angle
 	var dark := Color("52665d")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3100
@@ -1277,6 +1311,13 @@ func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 	var accent: Color = trim[idx%trim.size()]
 	var h := 3.4 if idx%3!=0 else 4.2
 	var front := -1.0 if p.x>0 else 1.0
+	var unit := COOLER.instantiate() as Node3D
+	world.add_child(unit)
+	unit.position = p+Vector3(-front,h+0.15,0.8)
+	if idx%2 == 1:
+		for j in 9:
+			var canopy := cube(p+Vector3(front*2.94,2.56,j*0.52-2.08),Vector3(1.12,0.08,0.52),Color("f5e9cf") if j%2==0 else accent)
+			canopy.rotation.z = -front*0.23
 	cube(p+Vector3(0,h/2,0),Vector3(4.8,h,5.0),wall)
 	cube(p+Vector3(0,h,0),Vector3(5.1,0.24,5.2),accent)
 	var glass := Color("395967")
@@ -1356,7 +1397,7 @@ func surface_texture(kind: String) -> Texture2D:
 				shade = rng.randf_range(0.91,1.0)
 				if x%64<2 or y%64<2: shade *= 0.72
 			elif kind == "sand":
-				shade = rng.randf_range(0.88,1.0)
+				shade = rng.randf_range(0.88,1.0)*(0.96+0.04*sin(x*0.32+sin(y*0.12)))
 			shade = clampf(shade*(0.91+noise.get_noise_2d(x,y)*0.12),0.0,1.0)
 			img.set_pixel(x,y,Color(shade,shade,shade))
 	img.generate_mipmaps()
@@ -1788,7 +1829,11 @@ func show_geo_3d() -> void:
 	env.environment.background_mode = Environment.BG_SKY
 	env.environment.background_color = Color("a9d9e8")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color.WHITE
+	env.environment.ambient_light_color = Color("e4efff")
+	env.environment.fog_enabled = true
+	env.environment.fog_density = 0.004
+	env.environment.fog_sky_affect = 0.15
+	env.environment.fog_light_color = Color("b3d3df")
 	env.environment.ambient_light_energy = 0.65
 	root.add_child(env)
 	var ground := MeshInstance3D.new()
@@ -2185,6 +2230,7 @@ shader_type spatial;
 render_mode cull_disabled;
 varying vec3 world_pos;
 void vertex() {
+	VERTEX.y += 0.055*sin(VERTEX.x*2.0 + TIME*1.7 + VERTEX.z*0.21);
 	world_pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
 }
 void fragment() {
@@ -2193,10 +2239,11 @@ void fragment() {
 	float b = sin(p.x*4.7-p.y*0.41+TIME*0.8);
 	float c = sin(p.y*1.2+p.x*0.7+TIME*0.4);
 	float depth = smoothstep(46.0,72.0,p.x);
-	vec3 shallow = vec3(0.19,0.56,0.57);
-	vec3 deep = vec3(0.055,0.25,0.38);
+	vec3 shallow = vec3(0.035,0.54,0.52);
+	vec3 deep = vec3(0.012,0.18,0.34);
 	float foam = pow(max(0.0,a*0.7+b*0.3),7.0)*(1.0-depth)*0.65;
 	ALBEDO = mix(shallow,deep,depth)+vec3(0.025)*(a+b+c)+foam*vec3(0.65,0.75,0.72);
+	ALBEDO += 0.36*smoothstep(0.65,1.0,a)*(1.0-smoothstep(46.0,52.0,p.x));
 	ROUGHNESS = 0.24;
 	SPECULAR = 0.65;
 	NORMAL_MAP = vec3(0.5+a*0.12,0.5+b*0.12,1.0);
