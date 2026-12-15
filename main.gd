@@ -1138,7 +1138,9 @@ func interact() -> void:
 			if active_local>=0:
 				local_stock[active_local]-=1
 				local_profit[active_local]+=price
-			else: stock -= 1
+			else:
+				stock -= 1
+				life.state.regulars=mini(9,life.state.regulars+1)
 			cash += price
 			total_sales += 1
 			notice.text = "Customer served!"
@@ -1224,6 +1226,7 @@ func end_day(show_message: bool = true) -> void:
 	last_expenses = expenses+int(ceil(debt*0.0005))
 	last_sales = sales
 	cash+=last_revenue-last_expenses
+	life.settle()
 	for i in range(3):
 		if i != city and branches[i]:
 			var remote_sales := mini(int(inventory[i]),4+int(training[i])*2 if employees[i] else 0)

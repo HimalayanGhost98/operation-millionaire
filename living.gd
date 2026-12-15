@@ -7,7 +7,7 @@ var doors := []
 var inside := -1
 var hall: Node3D
 var bounds := []
-var state := {"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
+var state := {"regulars":0,"partner":0,"win":0,"daily_fish":0,"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
 var g
 
 func setup(game):
@@ -29,7 +29,7 @@ func restore(data):
 	if data is Dictionary:
 		for k in state:
 			if data.get(k) is float or data.get(k) is int:
-				state[k]=clampi(int(data[k]),0,131071 if k=="contacts" else (10000000 if k in ["paid","value","rental","pass_day","caught","cooler","bait"] else 100))
+				state[k]=clampi(int(data[k]),0,131071 if k=="contacts" else (10000000 if k in ["win","paid","value","rental","pass_day","caught","cooler","bait"] else 100))
 
 func nearby():
 	if g.city!=0: return -1
@@ -243,8 +243,12 @@ func talk(i):
 	g.show_phone(FIRST[i])
 
 func conversation(name,items):
-	if name=="Contacts":
-		for i in FIRST.size():
+	if name=="Offer":
+		items["Accept • +$500"]=partner
+		return "For boutique owners with four contacts. Pay $60 each closing for 10 days, even on loss days. Total cost $600."
+	if name in ["Contacts","More contacts"]:
+		if name=="Contacts": items["Next contacts"]="More contacts"
+		for i in range(0,9) if name=="Contacts" else range(9,FIRST.size()):
 			if state.contacts & (1<<i): items[FIRST[i]+" • "+ROLES[i%6]]=talk.bind(i)
 		return "Meet people on Atlantic Avenue to unlock their contact cards."
 	if speaker<0 or name!=FIRST[speaker]: return ""
@@ -254,6 +258,7 @@ func conversation(name,items):
 	items["Where to eat?"]=route.bind(16)
 	if speaker==16: items["Tackle and passes"]="Pier"
 	if role==3: items["Discuss pricing"]=negotiate
+	if role==4 and not state.partner: items["Partner advance"]=g.show_phone.bind("Offer")
 	if role==2: items["Take delivery"]=accept_job
 	return ROLES[role]+"   /   "+("Evening!" if hour()>=17 or hour()<6 else "Hey there!")+" "+("Storm today. Keep dry." if g.market_event==2 else "Need a hand around the beach?")
 
@@ -357,6 +362,7 @@ func exert(distance,dt):
 	stamina=clampf(stamina+(dt*9 if distance<.01 else -distance*.3),0,100)
 
 func next_day():
+	state.daily_fish=0
 	phase_offset=fposmod(22.5-g.clock,180)
 	state.food=maxi(0,state.food-12)
 	state.energy=maxi(0,int(state.energy)-10)
@@ -387,3 +393,38 @@ func routine(i):
 	if i%6==1 and h>=10 and h<16: return false
 	if i%6==0 and h<9: return false
 	return true
+
+func repeat_sales():
+	if not g.owned: return 0
+	var units:int=mini(g.stock,mini(3,state.regulars/3))
+	g.stock-=units
+	g.cash+=units*g.price
+	g.total_sales+=units
+	g.last_sales+=units
+	g.last_revenue+=units*g.price
+	return units
+
+func partner():
+	if state.partner or count_people()<4 or not g.owned:
+		g.notice.text="Own a boutique and meet four locals first."
+		return
+	state.partner=1
+	g.cash+=500
+	g.refresh()
+	g.save_game()
+	g.notice.text="Received $500. Ten $60 payments start next closing."
+
+func settle():
+	if state.partner>0 and state.partner<=10:
+		state.partner+=1
+		g.cash-=60
+		g.last_expenses+=60
+	repeat_sales()
+
+func tournament():
+	if state.win==g.day or state.daily_fish<3: return
+	state.win=g.day
+	g.cash+=45
+	g.refresh()
+	record("Pier challenge +$45")
+	g.save_game()

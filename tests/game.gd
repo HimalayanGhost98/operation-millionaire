@@ -376,6 +376,23 @@ func run() -> void:
 	game.phone_action(game.life.wait_until.bind(7))
 	game.context_action()
 	check(game.life.inside==7,"Wait and enter bank")
+	game.owned=true
+	game.life.state.contacts=15
+	wallet=game.cash
+	game.life.partner()
+	game.life.partner()
+	check(game.cash==wallet+500,"Single investment")
+	game.life.state.regulars=0
+	for i in 11: game.life.settle()
+	check(game.cash==wallet-100,"Finite repayment")
+	game.life.state.regulars=6
+	game.stock=1
+	check(game.life.repeat_sales()==1 and game.stock==0,"Returning shoppers capped at stock")
+	game.life.state.daily_fish=3
+	wallet=game.cash
+	game.life.tournament()
+	game.life.tournament()
+	check(game.cash==wallet+45,"Daily fishing reward only once")
 	game.car_key()
 	game.player.position=game.shore.seats[0]
 	game.context_action()

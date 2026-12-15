@@ -171,6 +171,7 @@ func fish():
 				var s=g.life.state
 				var species:=randi_range(0,1) if randf()>.25 else 2+int((g.day-1)/30.0)%4
 				s.caught+=1
+				s.daily_fish+=1
 				g.life.record(SPECIES[species])
 				s.cooler+=1
 				s.value+=12 if species<2 else 35
@@ -186,6 +187,7 @@ func shop(name,items):
 		items["Sell cooler • $%d"%s.value]=sell
 		return "Landed a "+name+"!   /   "+("Seasonal rare" if SPECIES.find(name)>1 else "Common")+"   /   Lifetime catches %d"%s.caught
 	if name!="Pier": return ""
+	if s.daily_fish>=3 and s.win!=g.day: items["Claim prize • $45"]=g.life.tournament
 	if on_pier():
 		if s.pass_day!=g.day: items["Day pass • $10"]=gear.bind("pass_day",10)
 		if not s.rod and s.rental!=g.day: items["Rent rod • $5"]=gear.bind("rental",5)
@@ -194,7 +196,7 @@ func shop(name,items):
 		items["Ask Finn"]=g.life.talk.bind(16)
 	else: items["Walk to pier"]=g.life.route.bind(5)
 	if s.cooler: items["Sell cooler • $%d"%s.value]=sell
-	return "Bait %d    /    Kept %d    /    Cash $%d\nGet a pass, rod and bait on the deck. Cast over deep water past the sand."%[s.bait,s.cooler,g.cash]
+	return "Bait %d  •  Kept %d  •  Cash $%d  •  Challenge %d/3 for $45\nGet a pass, rod and bait on the deck. Cast over deep water past the sand."%[s.bait,s.cooler,g.cash,mini(3,s.daily_fish)]
 
 func gear(key,cost):
 	if not on_pier(): return
