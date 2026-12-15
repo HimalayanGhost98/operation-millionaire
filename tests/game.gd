@@ -21,6 +21,24 @@ func run() -> void:
 	root.add_child(game)
 	game.set_process(false)
 	check(game.cash == 1600 and game.day == 9 and game.graphics_mode == 2,"Legacy save")
+	game._process(0.016)
+	var starts := []
+	for walker in game.walkers:
+		starts.append(walker.position)
+	game._process(0.1)
+	for i in game.walkers.size():
+		var walker: Node3D = game.walkers[i]
+		var eyes := walker.get_node("Resident/Armature/Skeleton3D/Eyes") as MeshInstance3D
+		var facing := eyes.global_basis * eyes.get_aabb().get_center()
+		facing.y = 0
+		var travel: Vector3 = walker.position-starts[i]
+		check(travel.normalized().dot(facing.normalized()) > 0.99,"Pedestrian faces travel direction")
+	var wheel = game.personal_car.get_child(0)
+	var before = wheel.rotation.x
+	game.Vehicle.roll(game.personal_car,0.245)
+	check(is_equal_approx(wheel.rotation.x,before-1.0),"Wheel rotation")
+	for car in game.cars + [game.personal_car]:
+		check(car.mesh.get_surface_count() == 1 and car.get_child_count() == 2,"Batched car geometry")
 	for fps in [12, 20, 30, 60]:
 		game.player.position = Vector3(-4,0,0)
 		game.walk_velocity = Vector3.ZERO

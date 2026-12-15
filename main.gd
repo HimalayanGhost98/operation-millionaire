@@ -112,6 +112,8 @@ var extra_names := ["Logistics depot","Beach kiosk","It\u0027s a Shore Thing 151
 var goal_label: Label
 var portfolio_dialog: AcceptDialog
 var walkers: Array[Node3D] = []
+const Vehicle := preload("res://vehicle.gd")
+var vehicles := Vehicle.new()
 var cars: Array[Node3D] = []
 var clock := 0.0
 var materials: Dictionary = {}
@@ -226,18 +228,10 @@ func _ready() -> void:
 		walkers.append(n)
 		n.rotation.y = PI if i%2==0 else 0.0
 	for i in range(4):
-		var n := Node3D.new()
-		add_child(n)
-		cube(Vector3(0,0.4,0),Vector3(1.1,0.6,2),colors[i],n)
-		cube(Vector3(0,0.85,0),Vector3(0.9,0.4,1),Color("b8dce5"),n)
-		for x in [-0.55,0.55]:
-			for z in [-0.65,0.65]:
-				rounded(Vector3(x,0.24,z),Vector3(0.22,0.46,0.46),Color("252c35"),n)
-		for x in [-0.36,0.36]:
-			cube(Vector3(x,0.48,-1.01),Vector3(0.22,0.16,0.06),Color("fff0ba"),n)
-			cube(Vector3(x,0.48,1.01),Vector3(0.22,0.16,0.06),Color("bd4545"),n)
-		cars.append(n)
-		n.rotation.y = PI
+		var car := vehicles.build(i)
+		add_child(car)
+		cars.append(car)
+		car.rotation.y = PI if i%2==0 else 0.0
 	camera = Camera3D.new()
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
@@ -290,7 +284,7 @@ func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
 	if animator.current_animation != clip:
 		animator.play(clip,0.16)
 		animator.speed_scale = 1.0
-	if moving and n == player:
+	if moving and speed > 0.0:
 		animator.speed_scale = clampf(speed*0.515625,0.25,1.65)
 
 func downtown_building(p: Vector3, tall: bool) -> void:
@@ -502,6 +496,7 @@ func _process(dt: float) -> void:
 		player.rotation.y = lerp_angle(player.rotation.y,atan2(-travel.x,-travel.z),1.0-exp(-18.0*dt))
 	animate_person(player,speed > 0.12 and not driving,speed)
 	if driving:
+		Vehicle.roll(personal_car,travel.dot(-player.basis.z))
 		personal_car.position = player.position
 		personal_car.rotation.y = player.rotation.y
 	personal_car.visible = car_owned and not interior
@@ -534,16 +529,20 @@ func _process(dt: float) -> void:
 		map_elapsed = 0.0
 		map_view.queue_redraw()
 	for i in range(walkers.size()):
-		walkers[i].position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*(0.8+i*0.03)+i*36,372)-192)
-	for i in range(walkers.size()):
-		walkers[i].visible = not interior and walkers[i].position.distance_squared_to(player.position) < (625.0 if graphics_mode == 0 else 3025.0)
-		if walkers[i].visible: animate_person(walkers[i],true)
+		var walker := walkers[i]
+		var pace := 0.8+i*0.03
+		var forward := -walker.basis.z
+		walker.position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*pace*forward.z+i*36,372)-192)
+		walker.visible = not interior and walker.position.distance_squared_to(player.position) < (625.0 if graphics_mode == 0 else 3025.0)
+		if walker.visible:
+			animate_person(walker,true,pace)
 	for i in range(cars.size()):
 		var car := cars[i]
 		var target := Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*(3.0 if i%2==0 else -3.0)+i*90,372)-192)
 		if target.distance_to(player.position)>2.2:
+			var advance := (target-car.position).dot(-car.basis.z)
+			if car.visible and absf(advance)<2.0: Vehicle.roll(car,advance)
 			car.position = target
-		car.rotation.y = PI if i%2==0 else 0.0
 		car.visible = not interior and car.position.distance_to(player.position)>1.4 and car.position.distance_to(player.position)<65.0
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
@@ -743,7 +742,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V9.2.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V9.2.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -1512,17 +1511,8 @@ func travel_blocked(p: Vector2) -> bool:
 	return false
 
 func build_personal_car() -> void:
-	personal_car = Node3D.new()
+	personal_car = vehicles.build(4)
 	add_child(personal_car)
-	personal_car.position = Vector3(0,0,0)
-	cube(Vector3(0,0.45,0),Vector3(1.25,0.55,2.5),Color("34465d"),personal_car)
-	cube(Vector3(0,0.88,0.12),Vector3(1.05,0.42,1.2),Color("668e9f"),personal_car)
-	cube(Vector3(0,1.10,0.12),Vector3(1.08,0.10,1.18),Color("34465d"),personal_car)
-	for side in [-1,1]:
-		for z in [-0.78,0.78]:
-			rounded(Vector3(side*0.62,0.27,z),Vector3(0.24,0.48,0.48),Color("292c30"),personal_car)
-		cube(Vector3(side*0.43,0.5,-1.26),Vector3(0.25,0.16,0.05),Color("fff1ba"),personal_car)
-		cube(Vector3(side*0.43,0.5,1.26),Vector3(0.25,0.16,0.05),Color("b84a43"),personal_car)
 	personal_car.hide()
 
 func toggle_car() -> void:
@@ -1870,16 +1860,11 @@ func show_geo_3d() -> void:
 	marker.position = Vector3(0,0.75,0)
 	var traffic: Array[MeshInstance3D] = []
 	var traffic_routes: Array[PackedVector2Array] = []
-	var car_mesh := BoxMesh.new()
-	car_mesh.size = Vector3(0.65,0.45,1.4)
-	var car_mat := StandardMaterial3D.new()
-	car_mat.albedo_color = Color("b34835")
 	for route in routes:
 		if traffic.size()>=12: break
 		if route.size()<2: continue
-		var car := MeshInstance3D.new()
-		car.mesh = car_mesh
-		car.material_override = car_mat
+		var car := vehicles.build(traffic.size()%4)
+		car.scale = Vector3.ONE*0.5
 		root.add_child(car)
 		traffic.append(car)
 		traffic_routes.append(route)
@@ -1894,9 +1879,9 @@ func show_geo_3d() -> void:
 			var k := int(progress)
 			var p := route[k].lerp(route[k+1],progress-k)
 			traffic[j].visible = absf(p.x)<48 and absf(p.y)<198
-			traffic[j].position = Vector3(p.x,0.28,p.y)
+			traffic[j].position = Vector3(p.x,0.04,p.y)
 			var heading := route[k+1]-route[k]
-			traffic[j].rotation.y = atan2(heading.x,heading.y)
+			traffic[j].rotation.y = atan2(-heading.x,-heading.y)
 	)
 	timer.start()
 	var controls := HBoxContainer.new()
