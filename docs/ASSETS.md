@@ -20,3 +20,10 @@ Unmodified Ogg recordings in assets/coast from [Minetest Game](https://github.co
 - Wood footsteps by Mito551 under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
 - Hard steps by [Erdie](https://freesound.org/people/Erdie/sounds/41579/) and water step by [AGFX](https://freesound.org/people/AGFX/packs/1253/) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 - Water by [Yuval](https://freesound.org/people/Yuval/sounds/197023/), sand steps by [worthahep88](https://freesound.org/people/worthahep88/sounds/319224/) and glass doors by [SkeetMasterFunk69](https://freesound.org/people/SkeetMasterFunk69/sounds/235546/) under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+## V11.2 recordings and models
+
+- [Wildfire Games](http://www.wildfiregames.com/), © 2009. [0 A.D. ambient recordings](https://github.com/0ad/0ad/tree/master/binaries/data/mods/public/audio/ambient) under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The redistributed wave_21, wavecrash_21, wind_11 and market (amb_trade_10) Ogg files retain CC BY-SA 3.0. Converted to mono and downsampled, with fades on wind and market and a 30-second wind excerpt.
+- [Laughing gull, Larus atricilla](https://commons.wikimedia.org/wiki/File:Larus_atricilla.ogg) by Tony Phillips under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resampled to mono 24 kHz as gull.ogg.
+- [Godot Truck Town engine.wav](https://github.com/godotengine/godot-demo-projects/blob/64e8cd6dd1495acf1dfa1461d632b9b18abeab0e/3d/truck_town/vehicles/engine.wav) under the [MIT license](TRUCK-TOWN-LICENSE.md). Original WAV with forward looping.
+- Original code generates the fishing ratchet and register cues. Original vector artwork and geometric models use the five provided images as visual references. The game contains no copies of the photographs. The restaurant uses a fictional name.

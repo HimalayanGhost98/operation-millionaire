@@ -217,9 +217,9 @@ func _ready() -> void:
 	add_child(world)
 	build_oceanfront()
 	sound.setup(self)
-	engine.bus="Effects"
-	traffic_audio.bus="Environment"
-	engine.stream = engine_sound()
+	engine.bus="Vehicles"
+	traffic_audio.bus="Vehicles"
+	engine.stream=preload("res://assets/coast/engine.wav")
 	add_child(engine)
 	add_child(traffic_audio)
 	traffic_audio.stream=engine.stream
@@ -956,9 +956,7 @@ func _process(dt: float) -> void:
 	player.get_node("Contact").position.y = 0.035 if interior else 0.165
 	if guiding: blocked_seconds = blocked_seconds+dt if distance_walked<0.001 else 0.0
 	stride_phase += distance_walked*9.0
-	if is_instance_valid(coast_audio):
-		coast_audio.position=Vector3(maxf(player.position.x,45),0,player.position.z)
-		coast_audio.volume_db=lerpf(coast_audio.volume_db,-65.0 if interior else (-12.0 if night else -8.0),minf(dt*2.0,1.0))
+	sound.mix_world(self,dt,night)
 	if not driving and not shore.riding and distance_walked>0.002:
 		step_timer += distance_walked
 		if step_timer>=0.65:
@@ -1177,6 +1175,7 @@ func interact() -> void:
 				life.state.regulars=mini(9,life.state.regulars+1)
 			cash += price
 			total_sales += 1
+			sound.play(sound.receipt)
 			notice.text = "Customer served!"
 		else: notice.text = "Out of stock. Restock from menu."
 		refresh()
@@ -1574,6 +1573,8 @@ func route_marker(point: Vector2) -> void:
 	if index>=0: phone_action(111+index)
 
 func _input(event: InputEvent) -> void:
+	if not sound.activated and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey) and event.is_pressed():
+		sound.activate()
 	if life.photo and event.is_pressed() and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey):
 		life.photo=false
 		hud.get_parent().get_parent().show()
@@ -2258,25 +2259,6 @@ var steering := 0.0
 var braking := false
 var engine := AudioStreamPlayer.new()
 var traffic_audio := AudioStreamPlayer.new()
-
-func engine_sound() -> AudioStreamWAV:
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = 22050
-	var samples := PackedByteArray()
-	samples.resize(44100)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 100
-	var rumble := 0.0
-	for i in 22050:
-		var t := TAU*i/22050.0
-		rumble = lerpf(rumble,rng.randf_range(-1,1),0.14)
-		var tone := sin(t*45)+0.43*sin(t*90)+0.21*sin(t*136)+rumble*1.2
-		samples.encode_s16(2*i,int(8000*tone))
-	wav.data = samples
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_end = 22050
-	return wav
 
 func resale() -> int:
 	return int(Vehicle.COST[vehicle_id]*(0.35+0.0025*condition)) if car_owned else 0

@@ -134,14 +134,14 @@ func fishing_tick(dt):
 	rig.update(air)
 	if not splash and rig.t>=1.1:
 		splash=true
-		g.sound.play(g.sound.SPLASH)
+		g.sound.hit_water(rig.aim)
 	if stage==LANDED: return
 	if timer<=0:
 		if stage==WAIT:
 			stage=BITE
 			timer=3
 			rig.pulse=.81
-			g.sound.play(g.sound.SPLASH)
+			g.sound.hit_water(rig.aim)
 		else:
 			reset_cast()
 			g.notice.text="It got away. Watch for the bite!"
@@ -191,6 +191,7 @@ func fish():
 				reset_cast()
 				g.notice.text="Line snapped. Pause between pulls to release tension."
 				return
+			g.sound.play(g.sound.reel)
 			pulls-=1
 			rig.pulse=1
 			rig.advance+=1.08
@@ -214,7 +215,7 @@ func land():
 	s.value+=12 if last_fish<2 else 35
 	s.species|=1<<last_fish
 	g.life.record(SPECIES[last_fish])
-	g.sound.play(g.sound.SPLASH)
+	g.sound.hit_water(rig.aim)
 	g.notice.text="Landed a "+SPECIES[last_fish]+" • Stored in cooler"
 	if s.species==63 and not s.master:
 		s.master=1
@@ -247,6 +248,7 @@ func gear(key,cost):
 	if g.cash<cost:
 		g.notice.text="Not enough cash."
 		return
+	g.sound.play(g.sound.receipt)
 	g.cash-=cost
 	g.life.state[key]=g.life.state.bait+5 if key=="bait" else g.day
 	if key in ["rod","drag"]: g.life.state[key]=1

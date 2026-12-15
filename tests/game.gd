@@ -336,7 +336,7 @@ func run() -> void:
 	game.player.position=Vector3(32,0,4)
 	game.sound.step(game)
 	check(game.foot_audio.stream.resource_path.contains("sand"),"Sand footsteps")
-	game.player.position.z=24
+	game.player.position=Vector3(32,1.2,24)
 	game.sound.step(game)
 	check(game.foot_audio.stream.resource_path.contains("wood"),"Deck footsteps")
 	game.player.position=Vector3(28,1.2,24)
@@ -428,7 +428,7 @@ func run() -> void:
 	game.context_action()
 	game.direction=Vector2.ZERO
 	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
-	game.sound.effects.stop()
+	for audio in [game.sound.effects,game.sound.splash,game.sound.wind,game.sound.gull,game.sound.room]: audio.stop()
 	game.foot_audio.stop()
 	game.coast_audio.stop()
 	game.traffic_audio.stop()

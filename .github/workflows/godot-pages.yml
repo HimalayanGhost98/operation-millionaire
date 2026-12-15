@@ -44,6 +44,7 @@ jobs:
           godot --headless --path . --export-release Web build/web/index.html
           test -s build/web/index.html
           python3 tools/web_shell.py build/web/index.html
+          cp docs/ASSETS.md docs/TRUCK-TOWN-LICENSE.md build/web/
           test -s build/web/index.pck
           test -s build/web/index.wasm
           touch build/web/.nojekyll

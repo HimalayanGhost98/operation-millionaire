@@ -7,7 +7,7 @@ var doors := []
 var inside := -1
 var hall: Node3D
 var bounds := []
-const DEFAULTS := {"drag":0,"master":0,"regulars":0,"partner":0,"win":0,"daily_fish":0,"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
+const DEFAULTS := {"Vehicles":80,"drag":0,"master":0,"regulars":0,"partner":0,"win":0,"daily_fish":0,"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
 var state:=DEFAULTS.duplicate()
 var g
 
@@ -181,9 +181,9 @@ func page(name,items):
 	var fish_info=g.shore.shop(name,items)
 	if fish_info!="": return fish_info
 	if name=="Audio":
-		for bus in ["Master","Environment","Effects"]:
+		for bus in ["Master","Environment","Effects","Vehicles"]:
 			for delta in [-10,10]: items[bus+"  "+("−" if delta<0 else "+")]=volume.bind(bus,delta)
-		return "Master %d%%    /    Environment %d%%    /    Effects %d%%"%[state.Master,state.Environment,state.Effects]
+		return "Master %d%%    /    Environment %d%%    /    Effects %d%%    /    Cars %d%%"%[state.Master,state.Environment,state.Effects,state.Vehicles]
 	var message=conversation(name,items)
 	if message!="": return message
 	if name=="Café" and state.delivery: items["Deliver parcel"]=deliver
@@ -218,6 +218,7 @@ func buy(item,cost):
 		return
 	g.cash-=cost
 	record(item)
+	if cost>0: g.sound.play(g.sound.receipt)
 	match item:
 		"Rest":
 			state.energy=100
