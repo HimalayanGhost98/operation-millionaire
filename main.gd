@@ -473,15 +473,17 @@ func show_phone(page: String = "Home") -> void:
 			items={"Portfolio":14,"New businesses":32,"Enter or exit shop":5,"Upgrade boutique":19,"Hire staff • $300":11,"Marketing • $50":4,"Interior palette":20,"Market report":21,"Inventory":"Inventory","Route to boutique":101}
 		"Inventory":
 			description = "Apparel   %d × $%d    /    Beach goods   %d\nCoffee supplies   %d     Bikes   %d     Food supplies   %d" % [stock,price,kiosk_stock,venture_stock[0],venture_stock[1],venture_stock[2]]
-			items={"Buy 10 • $%d"%wholesale_cost():10,"Wholesale route":102,"Price + $5":12,"Price − $5":13,"Manage branches":32}
+			items={"Buy 10 • $%d"%wholesale_cost():10,"Wholesale route":102,"Price + $5":12,"Price − $5":13,"Manage branches":32,"Order 20 • $%d"%int(wholesale_cost()*1.65):60,"Train team • $200":61,"Dismiss staff":64,"Promote • $65":62}
+			description += "   /   In transit %d"%orders[city]
 		"Properties":
 			items={"Virginia Beach":6,"Kathmandu":7,"Manila":8,"Expand":32,"3D district":23,"Oceanfront map":22,"OpenStreetMap":9,"Find apartment":103}
 		"Route":
-			description = "Choose a destination. Follow the mint bearing on your map."
+			description = "Choose a place to walk there. When driving, follow the mint marker."
 			for i in 10: items[nav_names[i]]=100+i
 		"Missions":
 			description = goal_label.text+"\nWork shifts pay $120. Save $1,500 to buy your first boutique."
-			items={"Find work":100,"Claim reward":15,"Find boutique":101,"Find kiosk":104}
+			items={"Find work":100,"Claim reward":15,"Find boutique":101,"Find kiosk":104,"Claim daily $75":63}
+			description += "\nServe 3 shoppers today • %d/3    /    %s"%[mini(counter_sales,3),NEWS[market_event]]
 		"Settings":
 			description = "V10.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
 			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26}
@@ -511,9 +513,13 @@ func phone_action(id: Variant) -> void:
 	if id>=48 and id<=56:
 		deal(-1 if id==48 else (-2 if id==49 else id-50))
 		return
+	if id>=60 and id<=64:
+		daily_action(id)
+		return
 	if id>=100:
 		destination = id-100
 		notice.text = "Tracking "+str(nav_names[destination])
+		if not driving and not interior: walk_route(destination)
 		map_view.queue_redraw()
 		return
 	match id:
@@ -533,6 +539,131 @@ func net_worth() -> int:
 	for i in 2:
 		if local_owned[i]: value+=2000+i*500+int(local_stock[i])*15
 	return value+(900+kiosk_stock*8 if kiosk_owned else 0)+resale()
+
+var route_grid: AStarGrid2D
+var route_points := PackedVector2Array()
+var route_step := 0
+var blocked_seconds := 0.0
+var orders := [0,0,0]
+var counter_sales := 0
+var daily_paid := false
+var promotion := false
+var campaign_city := 0
+var market_event := 0
+var training := [0,0,0]
+var premium_display: Node3D
+var customer_stage := 0
+const NEWS := ["Normal trading","Convention visitors +25%","Storm advisory −20%","Student weekend +15%"]
+
+func walk_route(index: int) -> void:
+	if driving or interior:
+		notice.text = "Leave your vehicle or shop to use walking directions."
+		return
+	if not route_grid:
+		route_grid = AStarGrid2D.new()
+		route_grid.region = Rect2i(-30,-198,59,385)
+		route_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+		route_grid.update()
+		for obstacle in obstacles:
+			for x in range(ceili(obstacle.position.x),ceili(obstacle.end.x)):
+				for z in range(ceili(obstacle.position.y),ceili(obstacle.end.y)):
+					var cell := Vector2i(x,z)
+					if route_grid.is_in_boundsv(cell): route_grid.set_point_solid(cell)
+	destination = index
+	var target: Vector3 = destinations[index]
+	var start := Vector2i(roundi(player.position.x),roundi(player.position.z))
+	var goal := Vector2i(roundi(target.x),roundi(target.z))
+	route_points = route_grid.get_point_path(start,goal)
+	route_step = 0
+	blocked_seconds = 0.0
+	walk_velocity = Vector3.ZERO
+	guiding = not route_points.is_empty()
+	notice.text = "Move the stick to take over." if guiding else "Step closer to the street to start directions."
+
+func guide_move(dt: float) -> Vector3:
+	var pos := Vector2(player.position.x,player.position.z)
+	while route_step<route_points.size() and pos.distance_to(route_points[route_step])<0.52:
+		route_step+=1
+	if route_step>=route_points.size() or (destination==1 and nearest()==1) or blocked_seconds>0.65:
+		guiding = false
+		walk_velocity = Vector3.ZERO
+		notice.text = "Route obstructed. Move toward the street." if blocked_seconds>0.65 else "Arrived at "+str(nav_names[destination])
+		return Vector3.ZERO
+	var heading := (route_points[route_step]-pos).normalized()
+	yaw = lerp_angle(yaw,atan2(-heading.x,-heading.y),1.0-exp(-6*dt))
+	return Vector3(heading.x,0,heading.y)
+
+func daily_action(id: int) -> void:
+	match id:
+		60:
+			if not owned or int(orders[city])>0:
+				notice.text = "Own a shop and wait for outstanding deliveries."
+				return
+			var cost := int(wholesale_cost()*1.65)
+			if cash<cost:
+				notice.text = "Bulk order requires $%d."%cost
+				return
+			cash -= cost
+			orders[city]=20
+			notice.text="20 items arriving tomorrow."
+		61:
+			if not staff or cash<200 or training[city]>=3:
+				notice.text="Training requires staff and $200. Maximum level 3."
+				return
+			cash-=200
+			training[city]+=1
+			notice.text="Trained team • two extra sales of daily capacity."
+		62:
+			if not owned or cash<65 or promotion:
+				notice.text="One local promotion per day. Requires a boutique and $65."
+				return
+			cash-=65
+			promotion=true
+			campaign_city=city
+			notice.text="Promotion active through closing."
+		63:
+			if counter_sales<3 or daily_paid:
+				notice.text="Serve three shoppers today. One bonus per day."
+				return
+			cash+=75
+			daily_paid=true
+			notice.text="Daily service bonus earned."
+		64:
+			if staff:
+				staff=false
+				notice.text="Staff dismissed. Rehiring costs $300."
+	refresh()
+	save_game()
+
+func reset_customers() -> void:
+	customer_ready=false
+	customer_stage=0
+	customer_wait=0
+	shop_customer.position=Vector3(0,0,5.1)
+	shop_customer.show()
+
+func serve_queue(dt: float) -> void:
+	# Keep the aisle west of the checkout clear on entry and departure.
+	var stops := [Vector3(0,0,0.4),Vector3(4.6,0,1.35),Vector3(0,0,0.4),Vector3(0,0,5.1)]
+	customer_wait = maxf(0.0,customer_wait-dt)
+	if customer_wait>0: return
+	shop_customer.show()
+	var target: Vector3 = stops[customer_stage]
+	var delta := target-shop_customer.position
+	var moving := delta.length()>0.12
+	if moving:
+		shop_customer.position = shop_customer.position.move_toward(target,dt*2.1)
+		shop_customer.rotation.y = lerp_angle(shop_customer.rotation.y,atan2(-delta.x,-delta.z),minf(1,dt*12))
+	elif customer_stage==1:
+		customer_ready=true
+		shop_customer.rotation.y=PI
+	elif customer_stage==3:
+		customer_stage=0
+		shop_customer.hide()
+		customer_wait=0.65
+	else:
+		customer_stage+=1
+	animate_person(shop_customer,moving,2.1)
 
 func clear_boutique_route() -> bool:
 	if interior or driving or absf(player.position.x + 4.0) > 1.0: return false
@@ -602,12 +733,11 @@ func _process(dt: float) -> void:
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
 	if guiding:
-		if v.length() > 0.1 or driving or interior or nearest() == 1:
+		if v.length() > 0.1 or driving or interior:
 			guiding = false
 			walk_velocity = Vector3.ZERO
 		else:
-			move = (boutique_door()-player.position).normalized()
-			v = Vector2.UP
+			move = guide_move(dt)
 	var target_velocity := drive_input(v,minf(dt,0.1)) if driving else move.limit_length(1)*3.2
 	var previous_position := player.position
 	# Integrate acceleration over elapsed time. Split slow frames for collisions.
@@ -621,6 +751,7 @@ func _process(dt: float) -> void:
 		move_player_step(player.position+displacement)
 		remaining -= step
 	var distance_walked := previous_position.distance_to(player.position)
+	if guiding: blocked_seconds = blocked_seconds+dt if distance_walked<0.001 else 0.0
 	stride_phase += distance_walked*9.0
 	if is_instance_valid(coast_audio):
 		coast_audio.volume_db = lerpf(coast_audio.volume_db,-22.0 if not interior and player.position.x>17 else -45.0,minf(dt*2.0,1.0))
@@ -663,7 +794,9 @@ func _process(dt: float) -> void:
 		player.visible = not driving
 		camera.fov = lerpf(camera.fov,75.0,minf(dt*10.0,1.0))
 		var desired := player.position + Vector3(0,camera_pitch,8).rotated(Vector3.UP,yaw)*zoom
-		if not interior:
+		if interior:
+			desired = player.position+Vector3(0,4.7,4.2).rotated(Vector3.UP,yaw)
+		else:
 			for step in range(1,13):
 				var sample := player.position.lerp(desired,float(step)/12.0)
 				if blocked_at(Vector2(sample.x,sample.z)):
@@ -703,15 +836,9 @@ func _process(dt: float) -> void:
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
-		customer_wait = maxf(0.0,customer_wait-dt)
-		var destination := Vector3(5.7,0,0.7) if customer_wait<=0.0 else Vector3(0,0,0)
-		var delta := destination-shop_customer.position
-		var moving := delta.length()>0.12
-		if moving:
-			shop_customer.position = shop_customer.position.move_toward(destination,dt*1.8)
-			shop_customer.rotation.y = atan2(-delta.x,-delta.z)
-		animate_person(shop_customer,moving,1.8)
-		customer_ready = customer_wait<=0.0 and not moving
+		serve_queue(dt)
+		premium_display.visible = active_local<0 and int(shop_levels[city])>=2
+		shop_employee.rotation.y = sin(clock*1.4)*0.25
 		animate_person(shop_employee,false)
 		shop_employee.visible = local_staff[active_local] if active_local>=0 else staff
 		upgrade_display.visible = active_local<0 and int(shop_levels[city])>0
@@ -725,6 +852,10 @@ func _process(dt: float) -> void:
 		var at_counter := player.position.distance_to(Vector3(4,0,1.8)) < 1.8
 		action.text = "Exit boutique" if at_exit else ("Serve customer" if customer_ready else "Customer browsing...")
 		action.disabled = not at_exit and (not at_counter or not customer_ready)
+		return
+	if guiding:
+		action.text="Stop walking"
+		action.disabled=false
 		return
 	var venture_idx := nearby_venture()
 	if venture_idx>=0:
@@ -747,10 +878,14 @@ func _process(dt: float) -> void:
 			var arrow := ["Ahead","Right","Right","Right","Back","Left","Left","Left"][posmod(roundi(atan2(local.x,-local.z)*4.0/PI),8)] as String
 			action.text = "%s Boutique %d m" % [arrow,ceili(offset.length())]
 	action.disabled = idx<0 or driving
-	if idx < 0 and (guiding or clear_boutique_route()):
+	if idx < 0 and not driving and (clear_boutique_route() or player.position.distance_to(boutique_door())<26):
 		action.text = "Stop walking" if guiding else "Walk to boutique"
 		action.disabled = false
 func interact() -> void:
+	if guiding:
+		guiding=false
+		walk_velocity=Vector3.ZERO
+		return
 	if driving:
 		notice.text = "Exit your car first."
 		return
@@ -760,7 +895,8 @@ func interact() -> void:
 			return
 		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or not customer_ready: return
 		if (int(local_stock[active_local]) if active_local>=0 else stock) > 0:
-			customer_wait = 5.0
+			customer_stage=2
+			counter_sales+=1
 			customer_ready = false
 			if active_local>=0:
 				local_stock[active_local]-=1
@@ -781,10 +917,8 @@ func interact() -> void:
 	if local_idx >= 0:
 		manage_local_branch(local_idx)
 		return
-	if nearest() < 0 and (guiding or clear_boutique_route()):
-		guiding = not guiding
-		walk_velocity = Vector3.ZERO
-		if guiding: yaw = PI
+	if nearest() < 0 and not driving:
+		walk_route(1)
 		return
 	match nearest():
 		0:
@@ -839,7 +973,7 @@ func end_day(show_message: bool = true) -> void:
 	day+=1
 	var demand := market_demand()
 	var sales := mini(stock, maxi(0, int((12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0))*demand)) if staff else maxi(0,int(2*demand))) if owned else 0
-	sales = mini(stock,sales+int(shop_levels[city])*2) if owned else 0
+	sales = mini(stock,sales+int(shop_levels[city])*2+(int(training[city])*2 if staff else 0)+(roundi(5*demand) if promotion and campaign_city==city else 0)) if owned else 0
 	stock-=sales
 	total_sales+=sales
 	rival = clampi(rival + randi_range(-3,4) - int(reputation/10.0),5,90)
@@ -851,7 +985,8 @@ func end_day(show_message: bool = true) -> void:
 	cash+=last_revenue-last_expenses
 	for i in range(3):
 		if i != city and branches[i]:
-			var remote_sales := mini(int(inventory[i]),4 if employees[i] else 0)
+			var remote_sales := mini(int(inventory[i]),4+int(training[i])*2 if employees[i] else 0)
+			if promotion and campaign_city==i: remote_sales=mini(int(inventory[i]),remote_sales+roundi(5*demand))
 			inventory[i] -= remote_sales
 			cash += remote_sales*price-15-(45 if employees[i] else 0)
 			total_sales += remote_sales
@@ -889,7 +1024,15 @@ func end_day(show_message: bool = true) -> void:
 		last_sales += sold
 	venture_manual = [0,0,0]
 	venture_rentals = 0
-	if show_message: notice.text="Daily sales $%d | Expenses $%d" % [last_revenue,last_expenses]
+	for i in 3:
+		if i==city: stock+=int(orders[i])
+		else: inventory[i]+=int(orders[i])
+		orders[i]=0
+	market_event = randi_range(1,3) if randf()<0.4 else 0
+	promotion=false
+	counter_sales=0
+	daily_paid=false
+	if show_message: notice.text="Sales $%d   Costs $%d   /   %s" % [last_revenue,last_expenses,NEWS[market_event]]
 	refresh()
 	save_game()
 func refresh() -> void:
@@ -915,7 +1058,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -966,6 +1109,13 @@ func load_game() -> void:
 		venture_manual = venture_values(data.get("venture_manual",[]),0)
 		venture_rentals = maxi(0,int(data.get("venture_rentals",0)))
 		graphics_mode = clampi(int(data.get("graphics_mode",graphics_mode)),0,2)
+		training=venture_values(data.get("training",[]),0)
+		orders=venture_values(data.get("orders",[]),0)
+		market_event=clampi(int(data.get("market_event",0)),0,3)
+		counter_sales=maxi(0,int(data.get("counter_sales",0)))
+		daily_paid=bool(data.get("daily_paid",false))
+		promotion=bool(data.get("promotion",false))
+		campaign_city=clampi(int(data.get("campaign_city",0)),0,2)
 		economy_reserve = maxi(0,int(data.get("economy_reserve",0)))
 		driving = false
 		player.show()
@@ -1001,6 +1151,7 @@ func menu_action(id: int) -> void:
 				return
 			if not driving and (interior or (owned and nearest()==1)):
 				interior=not interior
+				if interior: reset_customers()
 				yaw = 0.0
 				head_yaw = yaw
 				world.visible=not interior
@@ -1062,9 +1213,7 @@ func menu_action(id: int) -> void:
 				cash-=100
 				economy_reserve+=100
 				notice.text = "Emergency reserve: $%d" % economy_reserve
-			elif economy_reserve>0:
-				cash+=economy_reserve
-				economy_reserve=0
+			else: notice.text = "Need $100 to add to reserve."
 		26:
 			export_save()
 			return
@@ -1225,8 +1374,15 @@ func draw_map() -> void:
 			if marker.distance_to(center)<61:
 				map_view.draw_circle(marker,4,Color("58d68d") if ventures[i] else Color("c79cf0"))
 	var target := map_point(destinations[destination])
+	if guiding:
+		var last := center
+		for k in range(route_step,route_points.size()):
+			var point := map_point(Vector3(route_points[k].x,0,route_points[k].y))
+			map_line(last,point,MINT,2.5)
+			last=point
+			if point.distance_to(center)>70: break
 	var route := center+(target-center).limit_length(60)
-	map_view.draw_line(center,route,MINT,2.0,true)
+	if not guiding: map_view.draw_line(center,route,MINT,2.0,true)
 	map_view.draw_circle(route,5,MINT)
 	map_view.draw_arc(center,70,0,TAU,64,MINT,1.4,true)
 	map_view.draw_string(ThemeDB.fallback_font,Vector2(70,19),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
@@ -1620,6 +1776,7 @@ func import_save_dialog() -> void:
 	dialog.popup_centered()
 
 func room_blocked(p: Vector2) -> bool:
+	if upgrade_display.visible and Rect2(-6.5,-0.3,1.3,2.6).has_point(p): return true
 	for rect in room_obstacles:
 		if rect.has_point(p): return true
 	return false
@@ -1634,6 +1791,26 @@ func shop_label(p: Vector3, value: String) -> void:
 	label.position = p
 
 func build_shop_details() -> void:
+	premium_display = Node3D.new()
+	room.add_child(premium_display)
+	var lighting := OmniLight3D.new()
+	room.add_child(lighting)
+	lighting.position = Vector3(0,4,0)
+	lighting.light_color = Color("ffe9cc")
+	lighting.omni_range = 10
+	lighting.light_energy = 1.4
+	for x in [-4,0,4]:
+		cube(Vector3(x,2.0,-5.8),Vector3(3.45,3.8,0.19),Color("234039"),room)
+		for row in 3:
+			cube(Vector3(x,0.68+0.52*row,-5.38),Vector3(3.3,0.07,0.64),Color("c4ad92"),room)
+			for stack in 4:
+				var folded := Node3D.new()
+				room.add_child(folded)
+				display_items.append(folded)
+				cube(Vector3(x-1.14+stack*0.76,0.8+row*0.52,-5.38),Vector3(0.62,0.16,0.41),colors[(row+stack)%4],folded)
+		cube(Vector3(x,3.5,-5.65),Vector3(3.25,0.055,0.14),Color("fff1ba"),premium_display)
+	cube(Vector3(0,0.013,1.0),Vector3(3,0.02,4.9),Color("ac5d3d"),premium_display)
+	room_obstacles.append(Rect2(-6,-5.99,12,1.1))
 	for x in [-4,0,4]:
 		room_obstacles.append(Rect2(x-1.5,-2.75,3,1.5))
 		for side in [-1,1]:
@@ -1643,7 +1820,7 @@ func build_shop_details() -> void:
 			var px := float(x)-0.8+j*0.4
 			var item := Node3D.new()
 			room.add_child(item)
-			display_items.append(item)
+			display_items.push_front(item)
 			cube(Vector3(px,1.75,-2),Vector3(0.30,0.46,0.09),colors[j%4],item)
 			cube(Vector3(px,1.84,-2),Vector3(0.39,0.16,0.10),colors[j%4],item)
 	for x in [-6.8,6.8]:
@@ -1836,7 +2013,7 @@ func market_demand() -> float:
 	var seasonal := [0.85,1.0,1.35,0.95]
 	var season := int((day-1)/30.0)%4
 	var weekend := 1.2 if day%7 in [6,0] else 1.0
-	return float(seasonal[season])*weekend
+	return float(seasonal[season])*weekend*float([1.0,1.25,0.8,1.15][market_event])
 
 func wholesale_cost() -> int:
 	return int(round(float([150,90,120][city])*(1.0+0.12*sin(float(day)*0.19))))
@@ -1975,7 +2152,7 @@ func enter_local_store(i: int) -> void:
 	room.show()
 	for n in walkers+cars: n.hide()
 	player.position=Vector3(0,0,3)
-	customer_wait=0.0
+	reset_customers()
 	notice.text="Inside "+str(local_names[i])
 
 func leave_local_store() -> void:

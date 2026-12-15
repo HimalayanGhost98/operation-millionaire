@@ -98,6 +98,103 @@ func run() -> void:
 	game.owned = false
 	game.load_game()
 	check(game.owned and game.cash == 100 and game.stock == 5 and game.graphics_mode == 0,"Save round trip")
+	for page in ["Home","Bank","Businesses","Inventory","Garage","Properties","Route","Missions","Settings"]:
+		game.show_phone(page)
+		check(game.phone.visible and game.screen.get_child_count()>=4,"Phone "+page)
+		game.close_phone()
+		await process_frame
+	game.cash=3200
+	game.menu_action(2)
+	check(game.savings==100 and game.cash==3100,"Deposit")
+	game.menu_action(3)
+	game.menu_action(0)
+	check(game.debt==500 and game.cash==3700,"Borrow")
+	game.menu_action(1)
+	check(game.debt==0 and game.cash==3200 and game.savings==0,"Repay and withdraw")
+	game.menu_action(10)
+	check(game.stock==15,"Instant restock")
+	game.daily_action(60)
+	game.save_game()
+	game.orders[0]=0
+	game.load_game()
+	check(game.orders[0]==20,"Delivery save")
+	game.end_day()
+	check(game.stock>=30 and game.orders[0]==0,"Next-day delivery")
+	game.player.position = game.boutique_door()
+	game.interact()
+	game.player.position = Vector3(3.5,0,1.65)
+	var start_stock = game.stock
+	var start_cash = game.cash
+	for sale in 3:
+		for tick in 220:
+			game._process(0.08)
+			if game.customer_ready: break
+		check(game.customer_ready,"Customer reaches checkout")
+		game.interact()
+	check(game.stock==start_stock-3 and game.cash==start_cash+game.price*3,"Three manual sales")
+	game.daily_action(63)
+	var paid = game.cash
+	game.daily_action(63)
+	check(game.daily_paid and paid==game.cash and paid==start_cash+game.price*3+75,"Daily reward once")
+	game.menu_action(5)
+	game.player.position=Vector3(-3.5,0,-6)
+	game.walk_route(1)
+	for step in 300:
+		game._process(0.04)
+		if not game.guiding: break
+	check(game.nearest()==1,"Walk from 18m away")
+	game.player.position=Vector3(-3.5,0,0)
+	game.cash=10000
+	game.deal(0)
+	check(game.car_owned and game.cash==9200,"Dealership")
+	game.toggle_car()
+	check(game.driving,"Enter vehicle")
+	for car in game.cars: car.position.z=90
+	game.direction=Vector2.UP
+	for frame in 30: game._process(0.04)
+	check(game.player.position.z < -2 and game.road_speed>1,"Accelerate")
+	game.camera_command(2)
+	game._process(0.04)
+	check(not game.personal_car.visible and game.camera.position.y>1,"First person drive")
+	game.camera_command(2)
+	game.direction=Vector2.DOWN
+	for frame in 36: game._process(0.04)
+	check(game.road_speed<0,"Brake and reverse")
+	check(game.travel_blocked(Vector2(-8,6)),"Building collision")
+	game.cars[0].position=Vector3(0,0,10)
+	check(game.travel_blocked(Vector2(0,10)),"Traffic collision")
+	game.direction=Vector2.ZERO
+	game.toggle_car()
+	var parked = game.personal_car.position
+	check(not game.driving and game.player.visible,"Exit and park")
+	game.load_game()
+	check(game.personal_car.position.is_equal_approx(parked) and game.car_owned,"Parking saved")
+	game.deal(4)
+	check(game.vehicle_id==4,"Trade in")
+	game.deal(-1)
+	check(not game.car_owned,"Sale")
+	var zoom_before = game.map_zoom
+	for id in 2:
+		var finger = InputEventScreenTouch.new()
+		finger.index=id
+		finger.pressed=true
+		finger.position=game.map_view.global_position+Vector2(44+40*id,70)
+		game._input(finger)
+	var drag=InputEventScreenDrag.new()
+	drag.index=1
+	drag.position=game.map_view.global_position+Vector2(121,70)
+	game._input(drag)
+	check(game.map_zoom>zoom_before,"Map pinch zoom")
+	game.map_touches.clear()
+	var stick=InputEventScreenTouch.new()
+	stick.index=3
+	stick.pressed=true
+	stick.position=game.joystick.global_position+Vector2(80,26)
+	game._input(stick)
+	check(game.direction.y < -0.9,"Joystick")
+	stick.pressed=false
+	game._input(stick)
+	check(game.direction==Vector2.ZERO,"Touch release")
 	var batches := 0
 	var panes := 0
 	for child in game.world.get_children():
