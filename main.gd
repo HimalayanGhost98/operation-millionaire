@@ -91,7 +91,8 @@ var map_label: Label
 var map_view: Control
 var guiding := false
 var yaw := 0.0
-var camera_pitch := 4.8
+var view:=preload("res://camera_rig.gd").new()
+var camera_pitch := 2.44
 var first_person := false
 var head_pitch := 0.0
 var head_yaw := 0.0
@@ -970,6 +971,7 @@ func _process(dt: float) -> void:
 			coastal_sky.sky_horizon_color = coastal_sky.sky_horizon_color.lerp(horizon,weight)
 		sky_elapsed = 0.0
 	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.22 if night else 0.52,minf(dt,1.0))
+	view.orbit(self,dt)
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
 	if guiding:
@@ -1019,46 +1021,7 @@ func _process(dt: float) -> void:
 		bar.bg_color=Color("ff795a") if shore.tension>.57 else MINT
 	car_button.visible=not strain.visible
 	if shore.stage!=shore.READY: car_button.text="Stow rod"
-	if driving and first_person:
-		camera.position = player.position-player.basis.z*0.79+Vector3.UP*1.24
-		camera.rotation = Vector3(-0.08,player.rotation.y,0)
-		camera.fov = 82
-		personal_car.hide()
-		player.hide()
-	elif first_person:
-		player.hide()
-		head_yaw = lerp_angle(head_yaw,yaw,minf(dt*14.0,1.0))
-		var bob := sin(stride_phase)*0.017*minf(walk_velocity.length()/3.2,1.0)
-		smooth_pitch = lerpf(smooth_pitch,head_pitch,minf(dt*14.0,1.0))
-		camera.position = player.position+Vector3(0,1.62+bob,0)
-		camera.rotation = Vector3(smooth_pitch,head_yaw,head_tilt+sin(stride_phase*0.5)*0.008*minf(walk_velocity.length()/3.2,1.0))
-		head_tilt = lerpf(head_tilt,0.0,minf(dt*8.0,1.0))
-		camera.fov = lerpf(camera.fov,clampf(75.0*zoom,48.0,95.0),minf(dt*10.0,1.0))
-	else:
-		player.visible = not driving or vehicle_id==Vehicle.BIKE
-		camera.fov = lerpf(camera.fov,75.0,minf(dt*10.0,1.0))
-		var desired := player.position + Vector3(0,camera_pitch if not driving else 3.15,6.7 if not driving else 5.7).rotated(Vector3.UP,yaw)*zoom
-		if shore.on_pier() and not driving:
-			var tilt:=smoothstep(4.8,12.,camera_pitch)
-			desired=player.position+Vector3(0,lerpf(3.5,7.,tilt),lerpf(4.6,.22,tilt)).rotated(Vector3.UP,yaw)*zoom
-		if shore.stage!=shore.READY:
-			var offset:=Vector3(0,4.9,2.95) if shore.stage!=shore.LANDED else Vector3(0,2.42,1.65)
-			desired=player.position+offset.rotated(Vector3.UP,yaw)*zoom
-		if interior:
-			desired = player.position+Vector3(0,4.7,4.2).rotated(Vector3.UP,yaw)
-		else:
-			for step in range(1,13):
-				var sample := player.position.lerp(desired,float(step)/12.0)
-				if blocked_at(Vector2(sample.x,sample.z)):
-					desired = player.position.lerp(desired,maxf(0.18,float(step-1)/12.0))
-					desired.y = maxf(desired.y,2.4)
-					break
-		camera.position = camera.position.lerp(desired,1.0-exp(-14.0*dt))
-		var focus:=player.position+Vector3(0,.8,0)
-		if shore.stage!=shore.READY:
-			focus-=player.basis.z*(.82 if shore.stage==shore.LANDED else 2.8)
-			focus.y-=.84 if shore.stage!=shore.LANDED else -.92
-		camera.look_at(focus)
+	view.frame(self,dt)
 	pier.overhead.visible=not (player.position.x>26 and player.position.x<32 and camera.position.x<26 and absf(camera.position.z-24)<3.2)
 	detail_timer -= dt
 	if detail_timer<=0 and not interior:
@@ -1503,6 +1466,7 @@ func menu_action(id: int) -> void:
 				else:
 					notice.text = "Back on Atlantic Avenue."
 				yaw = 0.0
+				view.drag=Vector2.ZERO
 				head_yaw = yaw
 				world.visible=not interior
 				room.visible=interior
@@ -1677,14 +1641,11 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif camera_touches.has(event.index):
 			if camera_touches.size()==2:
-				zoom = clampf(zoom/gesture_ratio(camera_touches,event),0.45,2.0)
+				var ratio:=gesture_ratio(camera_touches,event)
+				if driving: view.drive_zoom=clampf(view.drive_zoom/ratio,.63,1.64)
+				else: zoom=clampf(zoom/ratio,.58,1.77)
 			else:
-				yaw -= event.relative.x*0.008
-				if first_person:
-					head_pitch = clampf(head_pitch-event.relative.y*0.008,-1.553,1.1)
-					head_tilt = clampf(-event.relative.x*0.001,-0.025,0.025)
-				else:
-					camera_pitch = clampf(camera_pitch+event.relative.y*0.035,2.0,12.0)
+				view.rotate(self,event.relative)
 				camera_touches[event.index] = event.position
 
 func gesture_ratio(touches: Dictionary,event: InputEventScreenDrag) -> float:
@@ -1708,6 +1669,7 @@ func camera_command(i: int) -> void:
 	elif i==1: map_zoom = minf(4.0,map_zoom*1.3)
 	else:
 		first_person = not first_person
+		view.drag=Vector2.ZERO
 		head_yaw = yaw
 		head_pitch = 0.0
 		zoom = 1.0
@@ -2351,7 +2313,7 @@ func drive_input(v: Vector2,dt: float) -> Vector3:
 	var turn:=lerpf(.59,.32,smoothstep(4.,15.,absf(road_speed)))
 	steering = lerpf(steering,-clampf(v.x,-1.,1.)*turn,1.0-exp(-9.0*dt))
 	player.rotation.y += steering*clampf(road_speed,-4.0,4.0)*dt
-	yaw = lerp_angle(yaw,player.rotation.y,1.0-exp(-7.0*dt))
+
 	engine.pitch_scale = lerpf(engine.pitch_scale,.78+minf(1.43,absf(road_speed)*.115),1.-exp(-6.*dt))
 	engine.volume_db = -24+absf(throttle)*5
 	return -player.basis.z*road_speed
