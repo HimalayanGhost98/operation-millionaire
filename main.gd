@@ -83,6 +83,7 @@ var shown_notice := ""
 var notice_seconds := 0.0
 var action: Button
 var direction := Vector2.ZERO
+var controls:=preload("res://touch_controls.gd").new()
 var joystick: Control
 var knob: Panel
 var stick_id := -1
@@ -563,6 +564,7 @@ func make_ui() -> void:
 	base.add_theme_stylebox_override("panel",tile(Color("0a1d3299"),80))
 	knob = card(joystick,Rect2(48,48,64,64))
 	knob.add_theme_stylebox_override("panel",tile(Color("d8fff2cd"),32))
+	controls.build(self,root)
 	portfolio_dialog = AcceptDialog.new()
 	root.add_child(portfolio_dialog)
 	portfolio_dialog.title = "Portfolio"
@@ -600,11 +602,7 @@ func close_phone() -> void:
 func show_phone(page: String = "Home") -> void:
 	life.close_portrait()
 	guiding = false
-	direction = Vector2.ZERO
-	stick_id = -1
-	camera_touches.clear()
-	map_touches.clear()
-	knob.position = Vector2(48,48)
+	controls.reset()
 	if is_instance_valid(screen): screen.queue_free()
 	engine.stream_paused = true
 	get_tree().paused=true
@@ -664,9 +662,11 @@ func show_phone(page: String = "Home") -> void:
 			description = goal_label.text+"\nWork shifts pay $120. Save $1,500 to buy your first boutique."
 			items={"Find work":100,"Claim reward":15,"Find boutique":101,"Find kiosk":104,"Claim daily $75":63}
 			description += "\nServe 3 shoppers today • %d/3    /    %s"%[mini(counter_sales,3),NEWS[market_event]]
+		"Controls":
+			description=controls.menu(items)
 		"Settings":
 			description = "V11.2.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
-			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26,"Audio":"Audio"}
+			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26,"Audio":"Audio","Controls":"Controls"}
 		"Garage":
 			description = "Atlantic Motors    /    Cash $%d"%cash
 			if car_owned:
@@ -1021,6 +1021,7 @@ func _process(dt: float) -> void:
 		bar.bg_color=Color("ff795a") if shore.tension>.57 else MINT
 	car_button.visible=not strain.visible
 	if shore.stage!=shore.READY: car_button.text="Stow rod"
+	controls.update()
 	view.frame(self,dt)
 	pier.overhead.visible=not (player.position.x>26 and player.position.x<32 and camera.position.x<26 and absf(camera.position.z-24)<3.2)
 	detail_timer -= dt
@@ -1579,6 +1580,9 @@ func route_marker(point: Vector2) -> void:
 			index=i
 	if index>=0: phone_action(111+index)
 
+func _notification(what:int):
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(knob): controls.reset()
+
 func _input(event: InputEvent) -> void:
 	if not sound.activated and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey) and event.is_pressed():
 		sound.activate()
@@ -1595,7 +1599,14 @@ func _input(event: InputEvent) -> void:
 		else: open_menu()
 		return
 	if not is_instance_valid(joystick) or phone.visible: return
+	if event is InputEventMouseButton and event.device!=InputEvent.DEVICE_ID_EMULATION and event.button_index==MOUSE_BUTTON_LEFT:
+		if controls.handle(-5,event.position,event.pressed):
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventScreenTouch:
+		if controls.handle(event.index,event.position,event.pressed):
+			get_viewport().set_input_as_handled()
+			return
 		if not event.pressed:
 			camera_touches.erase(event.index)
 			if map_touches.has(event.index):
@@ -1609,7 +1620,7 @@ func _input(event: InputEvent) -> void:
 				direction = Vector2.ZERO
 				knob.position = Vector2(48,48)
 			return
-		if map_view.get_global_rect().has_point(event.position) or (map_touches.size()==1 and event.position.x>690 and event.position.y<220):
+		if map_view.get_global_rect().has_point(event.position):
 			marker_tap=map_touches.is_empty()
 			map_touches[event.index] = event.position
 			if map_touches.size()==2:
@@ -1660,8 +1671,8 @@ func gesture_ratio(touches: Dictionary,event: InputEventScreenDrag) -> float:
 	return ratio
 
 func move_stick(p: Vector2) -> void:
-	var offset := (p - joystick.global_position - Vector2(80,80)).limit_length(48)
-	direction = offset.normalized()*clampf((offset.length()-4.0)/44.0,0.0,1.0)
+	var offset := ((p - joystick.global_position)/controls.size - Vector2(80,80)).limit_length(48)
+	direction = offset.normalized()*clampf((offset.length()-5.0)/43.0*controls.gain,0.0,1.0)
 	knob.position = Vector2(48,48) + offset
 
 func camera_command(i: int) -> void:
