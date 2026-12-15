@@ -32,6 +32,7 @@ var venture_manual := [0,0,0]
 var venture_rentals := 0
 var sky_elapsed := 0.0
 var coastal_sky: ProceduralSkyMaterial
+var view_limit:=48.0
 var graphics_mode := 0 if OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available()) else 1
 var economy_reserve := 0
 const VENTURE_LIMIT = [18,8,14]
@@ -177,6 +178,7 @@ func sign_at(pos: Vector3, value: String) -> void:
 	l.outline_size = 4
 	world.add_child(l)
 	l.position = pos
+var beach:=preload("res://beach.gd").new()
 var pier:=preload("res://pier.gd").new()
 var shore := preload("res://shore.gd").new()
 var life := preload("res://living.gd").new()
@@ -256,6 +258,7 @@ func _ready() -> void:
 	person(player)
 	contact_shadow(player,0.51,0.39)
 	shore.build(self)
+	beach.build(self)
 	batch_street_detail()
 	build_personal_car()
 	for i in range(16):
@@ -402,7 +405,7 @@ func update_blocks() -> void:
 		var dist := camera.position.distance_squared_to(block[0].position)
 		var near := dist<radius*radius
 		block[0].visible=near
-		block[1].visible=not near and dist<(camera.far+6)*(camera.far+6)
+		block[1].visible=not near and dist<(view_limit+6)*(view_limit+6)
 
 func downtown_building(p: Vector3, tall: bool) -> void:
 	var building := (HOTEL if p.x == 15 else (TOWER if tall else BRICK)).instantiate() as Node3D
@@ -873,7 +876,7 @@ func nearest() -> int:
 func move_player_step(next: Vector3) -> void:
 	if not interior and not driving:
 		next=pier.move(player.position,next)
-		player.position.y=next.y
+		player.position.y=next.y if next.y>0 else beach.elevation(next.x,next.z)
 	else:
 		next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
@@ -894,6 +897,7 @@ func _process(dt: float) -> void:
 	if phone.visible: return
 	clock += dt
 	shore.tick(dt)
+	beach.tick(dt)
 	if notice.text!=shown_notice:
 		shown_notice=notice.text
 		notice_seconds=5.5
@@ -962,6 +966,7 @@ func _process(dt: float) -> void:
 		if step_timer>=0.65:
 			step_timer = 0.0
 			sound.step(self)
+			beach.print_step()
 	var travel := player.position-previous_position
 	var speed := distance_walked/maxf(dt,0.001)
 	if not driving and speed > 0.12:
@@ -1061,7 +1066,7 @@ func _process(dt: float) -> void:
 			if car.visible and absf(advance)<2.0: Vehicle.roll(car,advance)
 			car.position = target
 		elif car.visible: Vehicle.roll(car,0,0,true)
-		car.visible = not interior and car.position.distance_squared_to(player.position)<camera.far*camera.far
+		car.visible = not interior and car.position.distance_squared_to(player.position)<view_limit*view_limit
 		if car.visible and not blocked: nearest_engine=minf(nearest_engine,car.position.distance_to(player.position))
 	traffic_audio.volume_db=lerpf(traffic_audio.volume_db,-60.0 if interior or driving else -25.0-nearest_engine*1.9,minf(1,dt*5))
 	traffic_audio.pitch_scale=1.45-nearest_engine*0.021
@@ -1773,7 +1778,7 @@ func show_portfolio() -> void:
 
 func build_oceanfront() -> void:
 	cube(Vector3(0,-0.3,-6),Vector3(68,0.5,400),Color("aaa79c"))
-	cube(Vector3(31.55,-0.1,-6),Vector3(17.1,0.2,400),Color("e8d2a0"))
+
 	build_water()
 	cube(Vector3(22,0.02,-6),Vector3(5,0.15,400),Color("c4ad92"))
 	for x in [0,-14]:
@@ -1855,21 +1860,6 @@ func street_details() -> void:
 			guest.get_node("Resident/AnimationPlayer").play("Sitting_Idle")
 			guest.get_node("Resident/AnimationPlayer").advance(0.3)
 			guest.get_node("Resident/AnimationPlayer").pause()
-		if i%4==0:
-			var p := Vector3(30,0,z-5)
-			cube(p+Vector3(0,0.8,0),Vector3(0.08,1.6,0.08),Color("e6ded0"))
-			var canopy := MeshInstance3D.new()
-			var cone := CylinderMesh.new()
-			cone.top_radius = 0.08
-			cone.bottom_radius = 1.15
-			cone.height = 0.45
-			cone.radial_segments = 12
-			canopy.mesh = cone
-			var material := StandardMaterial3D.new()
-			material.albedo_color = colors[i%4]
-			canopy.material_override = material
-			world.add_child(canopy)
-			canopy.position = p+Vector3(0,1.65,0)
 	for i in range(100):
 		var z := -204.0+i*4.0
 		cube(Vector3(22,0.11,z),Vector3(4.8,0.025,0.025),Color("aaa79c"))
@@ -2067,7 +2057,7 @@ func surface_texture(kind: String) -> Texture2D:
 				shade = rng.randf_range(0.91,1.0)
 				if x%64<2 or y%64<2: shade *= 0.72
 			elif kind == "sand":
-				shade = rng.randf_range(0.88,1.0)*(0.96+0.04*sin(x*0.32+sin(y*0.12)))
+				shade = rng.randf_range(.84,1.08)*(1.+.029*sin(x*.57+noise.get_noise_2d(x,y)*5.))
 			shade = clampf(shade*(0.91+noise.get_noise_2d(x,y)*0.12),0.0,1.0)
 			img.set_pixel(x,y,Color(shade,shade,shade))
 	img.generate_mipmaps()
@@ -3044,7 +3034,12 @@ func apply_graphics() -> void:
 			mesh.visibility_range_end = 24.0 if graphics_mode == 0 else 48.0
 	sun_light.shadow_enabled = graphics_mode>0
 	sun_light.directional_shadow_max_distance = [18.0,28.0,42.0][graphics_mode]
-	camera.far = [48.0,78.0,110.0][graphics_mode]
+	view_limit = [48.0,78.0,110.0][graphics_mode]
+	camera.far = 130.0
+	for mesh in world.get_children():
+		if mesh is GeometryInstance3D and mesh.visibility_range_end in [0.0,48.5,78.5,110.5]:
+			if mesh==water or mesh is MultiMeshInstance3D or (mesh is MeshInstance3D and mesh.mesh is ArrayMesh): continue
+			mesh.visibility_range_end=view_limit+.5
 	update_blocks()
 	get_viewport().scaling_3d_scale = 0.75 if graphics_mode == 0 else 1.0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_mode==2 else Viewport.MSAA_DISABLED
