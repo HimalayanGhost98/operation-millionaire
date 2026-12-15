@@ -283,6 +283,7 @@ func _ready() -> void:
 	camera.position = player.position + Vector3(0,4,7)
 	camera.current = true
 	load_game()
+	life.postcards()
 	life.dress()
 	sound.apply(life.state)
 	decorate_city()
@@ -586,7 +587,7 @@ func show_phone(page: String = "Home") -> void:
 		"Home":
 			items={"Bank":"Bank","Businesses":"Businesses","Inventory":"Inventory","Garage":"Garage","Properties":"Properties","Route":"Route","Missions":"Missions","Settings":"Settings","Save":30,"More":"More"}
 		"More":
-			items={"Explore":"Explore","Contacts":"Contacts","Pier":"Pier","End day":31}
+			items={"Calendar":"Calendar","Explore":"Explore","Contacts":"Contacts","Pier":"Pier","End day":31}
 		"Bank":
 			description = "Bank $%d    /    Debt $%d    /    Reserve $%d\nDaily loan interest 0.05%%    /    Credit limit $5,000" % [savings,debt,economy_reserve]
 			items={"Deposit $100":2,"Withdraw $100":3,"Borrow $500":0,"Repay up to $500":1,"Reserve $100":25,"Release reserve":33}
@@ -938,6 +939,7 @@ func _process(dt: float) -> void:
 		move_player_step(player.position+displacement)
 		remaining -= step
 	var distance_walked := previous_position.distance_to(player.position)
+	life.exert(distance_walked,dt)
 	player.get_node("Contact").position.y = 0.035 if interior else 0.165
 	if guiding: blocked_seconds = blocked_seconds+dt if distance_walked<0.001 else 0.0
 	stride_phase += distance_walked*9.0
@@ -1074,6 +1076,10 @@ func _process(dt: float) -> void:
 		action.text="Stop walking"
 		action.disabled=false
 		return
+	if life.collectible()>=0 and not shore.riding:
+		action.text="Collect postcard"
+		action.disabled=false
+		return
 	var prompt: String=shore.prompt()
 	if prompt=="": prompt=life.prompt()
 	if prompt!="":
@@ -1099,6 +1105,9 @@ func _process(dt: float) -> void:
 		action.text = "Stop walking" if guiding else "Walk to boutique"
 		action.disabled = false
 func context_action() -> void:
+	if not driving and not guiding and not shore.riding and life.collectible()>=0:
+		life.collect(life.collectible())
+		return
 	if not driving and not interior and not guiding and shore.prompt()!="":
 		shore.use()
 		return
@@ -1154,8 +1163,8 @@ func site_action(site:int) -> void:
 	match site:
 		0:
 			shifts += 1
-			cash += 120
-			notice.text = "Retail shift: earned $120; day advanced."
+			cash += 120+life.shift_bonus()
+			notice.text = "Retail shift complete. Day advanced."
 			end_day(false)
 		1:
 			if not owned:
@@ -1195,13 +1204,14 @@ func site_action(site:int) -> void:
 			else: notice.text = "Kiosk purchase $900; restock $80."
 		6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24:
 			shifts += 1
-			cash += 120
-			notice.text = "Retail shift: earned $120."
+			cash += 120+life.shift_bonus()
+			notice.text = "Retail shift complete."
 			end_day(false)
 	refresh()
 	save_game()
 func end_day(show_message: bool = true) -> void:
 	day+=1
+	life.next_day()
 	var demand := market_demand()
 	var sales := mini(stock, maxi(0, int((12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0))*demand)) if staff else maxi(0,int(2*demand))) if owned else 0
 	sales = mini(stock,sales+int(shop_levels[city])*2+(int(training[city])*2 if staff else 0)+(roundi(5*demand) if promotion and campaign_city==city else 0)) if owned else 0
@@ -1304,12 +1314,14 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
+	if f: f.store_string(JSON.stringify({"journal":life.history,"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
 	if data is Dictionary:
 		life.restore(data.get("living",{}))
+		if data.get("journal") is Array:
+			life.history=data.journal.slice(0,6).filter(func(entry): return entry is String)
 		cash=int(data.get("cash",1000))
 		day=int(data.get("day",1))
 		stock=int(data.get("stock",0))
@@ -1510,6 +1522,11 @@ func decorate_city() -> void:
 		cube(Vector3(13,4.2,12),Vector3(1.5,0.5,1.5),Color("b34c48"),landmark)
 
 func _input(event: InputEvent) -> void:
+	if life.photo and event.is_pressed() and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey):
+		life.photo=false
+		hud.get_parent().get_parent().show()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_cancel"):
 		if phone.visible: close_phone()
 		else: open_menu()

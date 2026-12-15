@@ -171,6 +171,7 @@ func fish():
 				var s=g.life.state
 				var species:=randi_range(0,1) if randf()>.25 else 2+int((g.day-1)/30.0)%4
 				s.caught+=1
+				g.life.record(SPECIES[species])
 				s.cooler+=1
 				s.value+=12 if species<2 else 35
 				s.species|=1<<species

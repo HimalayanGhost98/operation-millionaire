@@ -273,6 +273,8 @@ func run() -> void:
 	var panes := 0
 	game.city=0
 	game.cash=500
+	game.life.state.energy=80
+	game.life.state.food=80
 	for i in game.life.doors.size():
 		game.player.position=Vector3(-4,0,0)
 		game.walk_route(11+i)
@@ -352,6 +354,20 @@ func run() -> void:
 	game.shore.sell()
 	game.shore.sell()
 	check(game.cash==wallet and game.life.state.cooler==0,"No duplicate sale")
+	wallet=game.cash
+	for p in game.life.LOCATIONS:
+		game.player.position=p
+		game.context_action()
+	check(game.life.state.cards==7 and game.cash==wallet+75,"Postcard set")
+	game.life.buy("Lunch",12)
+	game.life.buy("Coffee",4)
+	game.life.stamina=100
+	check(game.life.shift_bonus()==15,"Meal and rest bonus")
+	game.life.take_photo()
+	var tap=InputEventScreenTouch.new()
+	tap.pressed=true
+	game._input(tap)
+	check(not game.life.photo and game.hud.is_visible_in_tree(),"Exit photo mode")
 	game.player.position=game.shore.seats[0]
 	game.context_action()
 	game._process(.1)

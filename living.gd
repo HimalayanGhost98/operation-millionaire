@@ -7,7 +7,7 @@ var doors := []
 var inside := -1
 var hall: Node3D
 var bounds := []
-var state := {"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
+var state := {"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
 var g
 
 func setup(game):
@@ -145,6 +145,8 @@ func use():
 	return false
 
 func page(name,items):
+	var details=lifestyle(name,items)
+	if details!="": return details
 	var fish_info=g.shore.shop(name,items)
 	if fish_info!="": return fish_info
 	if name=="Audio":
@@ -183,6 +185,7 @@ func buy(item,cost):
 		g.notice.text="Insufficient cash."
 		return
 	g.cash-=cost
+	record(item)
 	match item:
 		"Rest":
 			state.energy=100
@@ -288,3 +291,71 @@ func volume(bus,delta):
 	g.sound.apply(state)
 	g.save_game()
 	g.show_phone("Audio")
+
+var photo:=false
+var stamina:=100.0
+var history: Array=[]
+var pins: Array[Node3D]=[]
+const LOCATIONS=[Vector3(23,0,30),Vector3(38,0,24),Vector3(22,0,-175)]
+const POSTCARDS=["Dune walk","Pier lights","Neptune"]
+
+func postcards():
+	for i in LOCATIONS.size():
+		var card=g.cube(LOCATIONS[i]+Vector3.UP*1.25,Vector3(.67,.45,.08),Color("ffc464"))
+		pins.append(card)
+		card.visible=not state.cards & (1<<i)
+
+func collectible():
+	if g.city!=0 or g.interior: return -1
+	for i in pins.size():
+		if pins[i].visible and g.player.position.distance_squared_to(LOCATIONS[i])<5: return i
+	return -1
+
+func collect(i):
+	state.cards|=1<<i
+	pins[i].hide()
+	record(POSTCARDS[i])
+	g.notice.text="Postcard • "+POSTCARDS[i]
+	if state.cards==7:
+		g.cash+=75
+		g.notice.text="Complete set • +$75"
+	g.refresh()
+	g.save_game()
+
+func record(event):
+	history.push_front("Day %d   /   "%g.day+event)
+	history.resize(mini(6,history.size()))
+
+func lifestyle(name,items):
+	match name:
+		"Calendar":
+			items["History"]="History"
+			items["Photo mode"]=take_photo
+			items["Postcards"]="Postcards"
+			items["Go fishing"]="Pier"
+			items["Rest at home"]=route.bind(3)
+			items["Find food"]=route.bind(11)
+			return "Day %d  •  %s  /  %s  /  %s\nEnergy %d   •   Fullness %d   •   Stamina %d   •   Fish %d"%[g.day,["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][(g.day-1)%7],["Winter","Spring","Summer","Fall"][int((g.day-1)/30.0)%4],g.NEWS[g.market_event],state.energy,state.food,stamina,state.caught]
+		"History": return "\n".join(history.slice(0,3)) if history else "Collect a postcard, catch a fish or buy a meal."
+		"Postcards":
+			for i in pins.size():
+				if pins[i].visible: items[POSTCARDS[i]]=route.bind([5,5,6][i])
+			return "Find gold cards near the pier entrance, halfway along the deck and south of Neptune. Full set pays $75."
+	return ""
+
+func take_photo():
+	photo=true
+	g.hud.get_parent().get_parent().hide()
+
+func exert(distance,dt):
+	if g.driving or g.shore.riding: return
+	stamina=clampf(stamina+(dt*9 if distance<.01 else -distance*.3),0,100)
+
+func next_day():
+	state.food=maxi(0,state.food-12)
+	state.energy=maxi(0,int(state.energy)-10)
+	record("Closed for the day")
+
+func shift_bonus():
+	if state.food>=90 and state.energy>=90 and stamina>20: return 15
+	return 0
