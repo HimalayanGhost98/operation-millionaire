@@ -295,6 +295,26 @@ func run() -> void:
 		game.player.position=Vector3(0,0,4.6)
 		game.context_action()
 		check(not game.interior and game.life.nearby()==i,"Leave")
+	game.player.position=Vector3(3.83,0,30)
+	game.walkers[0].visible=true
+	game.walkers[0].position=game.player.position
+	game.context_action()
+	check(game.phone.visible and game.life.state.contacts!=0,"Street conversation")
+	game.close_phone()
+	for i in [2,3]:
+		game.life.talk(i)
+		game.close_phone()
+	var quote=game.wholesale_cost()
+	game.life.negotiate()
+	check(game.wholesale_cost()==quote-10,"Supplier relationship")
+	game.life.accept_job()
+	game.guiding=false
+	game.life.enter(4)
+	var wallet=game.cash
+	game.life.deliver()
+	game.life.deliver()
+	check(game.cash==wallet+65,"One delivery payment")
+	game.life.leave()
 	for child in game.world.get_children():
 		if child is MultiMeshInstance3D:
 			batches += 1

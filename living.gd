@@ -7,7 +7,7 @@ var doors := []
 var inside := -1
 var hall: Node3D
 var bounds := []
-var state := {"energy":80,"food":80,"style":0,"paint":0}
+var state := {"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
 var g
 
 func setup(game):
@@ -29,7 +29,7 @@ func restore(data):
 	if data is Dictionary:
 		for k in state:
 			if data.get(k) is float or data.get(k) is int:
-				state[k]=clampi(int(data[k]),0,100)
+				state[k]=clampi(int(data[k]),0,131071 if k=="contacts" else (10000000 if k=="paid" else 100))
 
 func nearby():
 	if g.city!=0: return -1
@@ -123,9 +123,15 @@ func prompt():
 		return ""
 	var i=nearby()
 	if i>=0: return "Enter "+PLACES[i]
+	if g.nearest()<0 and g.nearby_venture()<0 and g.nearby_local_branch()<0:
+		var n=neighbor()
+		if n>=0: return "Talk • "+FIRST[n]
 	return ""
 
 func use():
+	if prompt().begins_with("Talk"):
+		talk(neighbor())
+		return true
 	if inside>=0:
 		if prompt()=="Exit": leave()
 		elif prompt()!="": g.show_phone(PLACES[inside])
@@ -137,6 +143,9 @@ func use():
 	return false
 
 func page(name,items):
+	var message=conversation(name,items)
+	if message!="": return message
+	if name=="Café" and state.delivery: items["Deliver parcel"]=deliver
 	if name=="Explore":
 		for i in PLACES.size(): items[PLACES[i]]=route.bind(11+i)
 		return "Walk to a mint door. Use the counter inside for service."
@@ -189,3 +198,78 @@ func dress():
 		var cloth=body.mesh.surface_get_material(0).duplicate()
 		cloth.albedo_color=Color("83dfea")
 		body.material_override=cloth
+
+const FIRST=["Theo","Liv","Sam","Kai","Ellis","Eva","Bo","Ren","June","Lee","Ray","Ali","Jay","Joy","Paz","Max","Finn"]
+const ROLES=["Visitor","Chef","Courier","Supplier","Local","Angler"]
+const TIPS=["I follow the crowds. Weekends are great for sales.","Lunch rush is real. Stock up before a convention.","Order ahead. Bulk deliveries arrive tomorrow.","Bring me a steady order and we can talk discounts.","Check the weather before you spend on ads.","Try the far side of the pier. Wait for a bite."]
+var speaker:=-1
+
+func neighbor():
+	if g.city!=0 or g.interior: return -1
+	var best:=-1
+	var distance:=4.0
+	for i in g.walkers.size():
+		var w=g.walkers[i]
+		if not w.visible: continue
+		var d:float=w.position.distance_squared_to(g.player.position)
+		if d<distance:
+			distance=d
+			best=i
+	return best
+
+func talk(i):
+	speaker=i
+	if not state.contacts & (1<<i):
+		state.contacts|=1<<i
+		g.reputation=mini(50,g.reputation+1)
+		g.refresh()
+		g.save_game()
+	g.show_phone(FIRST[i])
+
+func conversation(name,items):
+	if name=="Contacts":
+		for i in FIRST.size():
+			if state.contacts & (1<<i): items[FIRST[i]+" • "+ROLES[i%6]]=talk.bind(i)
+		return "Meet people on Atlantic Avenue to unlock their contact cards."
+	if speaker<0 or name!=FIRST[speaker]: return ""
+	var role:=speaker%6
+	items["Local advice"]=advice.bind(role)
+	items["Directions to pier"]=route.bind(5)
+	items["Where to eat?"]=route.bind(16)
+	if role==3: items["Discuss pricing"]=negotiate
+	if role==2: items["Take delivery"]=accept_job
+	return ROLES[role]+"   /   "+("Evening!" if fmod(g.clock,180)>110 else "Hey there!")+" "+("Storm today. Keep dry." if g.market_event==2 else "Need a hand around the beach?")
+
+func advice(role):
+	g.notice.text=TIPS[role]
+
+func negotiate():
+	g.notice.text="Meet three locals first."
+	if count_people()>=3:
+		state.discount=1
+		g.notice.text="Supplier deal • $10 off wholesale orders."
+		g.save_game()
+
+func count_people():
+	var total:=0
+	for i in FIRST.size():
+		if state.contacts & (1<<i): total+=1
+	return total
+
+func accept_job():
+	if state.paid==g.day:
+		g.notice.text="Come back tomorrow."
+		return
+	state.delivery=1
+	g.save_game()
+	route(15)
+	g.notice.text="Take this parcel to the café counter for $65."
+
+func deliver():
+	if not state.delivery or inside!=4: return
+	state.delivery=0
+	state.paid=g.day
+	g.cash+=65
+	g.refresh()
+	g.save_game()
+	g.notice.text="Parcel delivered • +$65"

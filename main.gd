@@ -579,7 +579,7 @@ func show_phone(page: String = "Home") -> void:
 		"Home":
 			items={"Bank":"Bank","Businesses":"Businesses","Inventory":"Inventory","Garage":"Garage","Properties":"Properties","Route":"Route","Missions":"Missions","Settings":"Settings","Save":30,"More":"More"}
 		"More":
-			items={"Explore":"Explore","End day":31}
+			items={"Explore":"Explore","Contacts":"Contacts","End day":31}
 		"Bank":
 			description = "Bank $%d    /    Debt $%d    /    Reserve $%d\nDaily loan interest 0.05%%    /    Credit limit $5,000" % [savings,debt,economy_reserve]
 			items={"Deposit $100":2,"Withdraw $100":3,"Borrow $500":0,"Repay up to $500":1,"Reserve $100":25,"Release reserve":33}
@@ -2307,7 +2307,7 @@ func market_demand() -> float:
 	return float(seasonal[season])*weekend*float([1.0,1.25,0.8,1.15][market_event])
 
 func wholesale_cost(branch: int = -1) -> int:
-	return int(round(float([150,90,120][city if branch<0 else branch])*(1.0+0.12*sin(float(day)*0.19))))
+	return int(round(float([150,90,120][city if branch<0 else branch])*(1.0+0.12*sin(float(day)*0.19)))) - 10*mini(1,life.state.discount)
 
 func market_report() -> void:
 	var dialog := AcceptDialog.new()
