@@ -67,6 +67,9 @@ func run() -> void:
 			panes += child.multimesh.instance_count
 	check(batches > 0 and panes >= batches*8,"Window batching")
 	print("Window panes: ",panes," batches: ",batches," failures: ",failures)
+	game.foot_audio.stop()
+	game.coast_audio.stop()
+	await create_timer(0.25).timeout
 	game.queue_free()
 	await process_frame
 	quit(int(failures > 0))
