@@ -27,6 +27,9 @@ var venture_signs: Array[Label3D] = []
 var venture_stock := [0,0,0]
 var venture_staff := [false,false,false]
 var venture_profit := [0,0,0]
+var venture_manual := [0,0,0]
+var venture_rentals := 0
+const VENTURE_LIMIT = [18,8,14]
 const VENTURE_NAMES = ["Coffee shop","Bike rental","Food truck"]
 const VENTURE_COST = [1800,2400,3500]
 const VENTURE_PRICE = [8,22,14]
@@ -623,15 +626,17 @@ func end_day(show_message: bool = true) -> void:
 		last_expenses += 8
 	for i in range(3):
 		if not ventures[i]: continue
-		var sold := mini(int(venture_stock[i]),maxi(0,int((18 if i==0 else (8 if i==1 else 14))*demand))) if venture_staff[i] else 0
+		var sold := mini(maxi(0,int(venture_stock[i])-(venture_rentals if i==1 else 0)),maxi(0,int(int(VENTURE_LIMIT[i])*demand)-int(venture_manual[i]))) if venture_staff[i] else 0
 		var revenue := sold*int(VENTURE_PRICE[i])
 		var overhead := int(VENTURE_DAILY[i])+(45 if venture_staff[i] else 0)
-		venture_stock[i] -= sold
+		if i!=1: venture_stock[i] -= sold
 		venture_profit[i] += revenue-overhead
 		cash += revenue-overhead
 		last_revenue += revenue
 		last_expenses += overhead
 		last_sales += sold
+	venture_manual = [0,0,0]
+	venture_rentals = 0
 	if show_message: notice.text="Daily sales $%d | Expenses $%d" % [last_revenue,last_expenses]
 	refresh()
 	save_game()
@@ -642,7 +647,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.6.1-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V8.6.2-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -650,7 +655,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -689,6 +694,8 @@ func load_game() -> void:
 		venture_stock = venture_values(data.get("venture_stock",[]),0)
 		venture_staff = venture_values(data.get("venture_staff",[]),false)
 		venture_profit = venture_values(data.get("venture_profit",[]),0)
+		venture_manual = venture_values(data.get("venture_manual",[]),0)
+		venture_rentals = maxi(0,int(data.get("venture_rentals",0)))
 		driving = false
 		player.show()
 		decorate_city()
@@ -1959,19 +1966,31 @@ func manage_venture(i: int) -> void:
 		dialog.add_button("Purchase",true,"buy")
 	else:
 		dialog.dialog_text = "Supplies: %d\nStaff: %s\nCumulative cash flow: $%d\nDaily overhead: $%d" % [venture_stock[i],"Hired" if venture_staff[i] else "None",venture_profit[i],int(VENTURE_DAILY[i])+(45 if venture_staff[i] else 0)]
-		dialog.add_button("Buy 30 supplies $%d" % (30*int(VENTURE_SUPPLY[i])),true,"stock")
+		if i==1:
+			dialog.dialog_text += "\nBikes rented today: %d | Returned overnight" % venture_rentals
+			dialog.add_button("Buy 5 bikes $200",true,"stock")
+		else:
+			dialog.add_button("Buy 30 supplies $%d" % (30*int(VENTURE_SUPPLY[i])),true,"stock")
+		dialog.dialog_text += "\nManual customers today: %d / %d" % [venture_manual[i],int(int(VENTURE_LIMIT[i])*market_demand())]
+		if nearby_venture()==i and not driving:
+			dialog.add_button(["Serve coffee","Rent bike","Serve meal"][i],true,"serve")
 		if not venture_staff[i]: dialog.add_button("Hire $300",true,"hire")
 	dialog.custom_action.connect(func(value: StringName):
+		if value==&"serve":
+			serve_venture(i)
+			dialog.queue_free()
+			manage_venture(i)
+			return
 		var cost: int = 0
 		match value:
 			&"buy": cost = VENTURE_COST[i]
-			&"stock": cost = 30*int(VENTURE_SUPPLY[i])
+			&"stock": cost = 200 if i==1 else 30*int(VENTURE_SUPPLY[i])
 			&"hire": cost = 300
 		if cash>=cost:
 			cash -= cost
 			match value:
 				&"buy": ventures[i] = true
-				&"stock": venture_stock[i] += 30
+				&"stock": venture_stock[i] += 5 if i==1 else 30
 				&"hire": venture_staff[i] = true
 			venture_profit[i] -= cost
 			notice.text = "Business updated."
@@ -1983,7 +2002,7 @@ func manage_venture(i: int) -> void:
 	)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(520,250))
+	dialog.popup_centered(Vector2i(700,290))
 
 func nearby_venture() -> int:
 	if city!=0 or interior: return -1
@@ -2027,3 +2046,21 @@ func build_venture_sites() -> void:
 		label.outline_size = 4
 		label.visibility_range_end = 35.0
 		venture_signs.append(label)
+
+func serve_venture(i: int) -> void:
+	if not ventures[i] or nearby_venture()!=i or driving: return
+	var limit := maxi(1,int(int(VENTURE_LIMIT[i])*market_demand()))
+	if int(venture_manual[i])>=limit:
+		notice.text = "No more customers today."
+	elif int(venture_stock[i]) <= (venture_rentals if i==1 else 0):
+		notice.text = "No available bikes." if i==1 else "Out of supplies."
+	else:
+		if i==1: venture_rentals += 1
+		else: venture_stock[i] -= 1
+		venture_manual[i] += 1
+		var revenue := int(VENTURE_PRICE[i])
+		cash += revenue
+		venture_profit[i] += revenue
+		notice.text = ["Coffee served","Bike rented until tomorrow","Meal served"][i]+" +$%d" % revenue
+	refresh()
+	save_game()
