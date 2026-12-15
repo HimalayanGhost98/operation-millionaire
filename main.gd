@@ -111,7 +111,7 @@ var map_pinch_zoom := 1.4
 var zoom := 1.0
 var sun_light: DirectionalLight3D
 var sky: Environment
-var extra_sites := [Vector3(-20,0,-36),Vector3(18,0,36),Vector3(8,0,12),Vector3(8,0,-12),Vector3(8,0,-120),Vector3(15,0,140.875),Vector3(15,0,116.875),Vector3(15,0,105.925),Vector3(15,0,93.325),Vector3(-7,0,81.25),Vector3(15,0,45.175),Vector3(15,0,20.875),Vector3(15,0,-38.075),Vector3(15,0,-51.125),Vector3(-7,0,-98.75),Vector3(-7,0,-104.5),Vector3(-7,0,-110),Vector3(15,0,-110.075),Vector3(15,0,-122.525),Vector3(15,0,-134.375),Vector3(15,0,-170.075)]
+var extra_sites := [Vector3(-20,0,-36),Vector3(16.25,0,36),Vector3(8,0,12),Vector3(8,0,-12),Vector3(8,0,-120),Vector3(15,0,140.875),Vector3(15,0,116.875),Vector3(15,0,105.925),Vector3(15,0,93.325),Vector3(-7,0,81.25),Vector3(15,0,45.175),Vector3(15,0,20.875),Vector3(15,0,-38.075),Vector3(15,0,-51.125),Vector3(-7,0,-98.75),Vector3(-7,0,-104.5),Vector3(-7,0,-110),Vector3(15,0,-110.075),Vector3(15,0,-122.525),Vector3(15,0,-134.375),Vector3(15,0,-170.075)]
 var extra_names := ["Logistics depot","Beach kiosk","It\u0027s a Shore Thing 1511","Aradhaya 1702","T-Shirt Factory 2610","Waterman's Surfside Grille 415","Mahi's 615","Chix on the Beach 701","Barclay Towers 809","Il Giardino 910","Four Points by Sheraton 1211","Ocean Eddie's 1415","Fairfield Inn 1901","Coastal Hotel & Suites 2015","Dough Boy's Pizza 2410","Kilwins 2420","Sunsations 2500","Courtyard Marriott 2501","Holiday Inn Express 2607","Hyatt House 2705","Hilton Oceanfront 3001"]
 var goal_label: Label
 var portfolio_dialog: AcceptDialog
@@ -514,7 +514,7 @@ func make_ui() -> void:
 	goal_label.add_theme_stylebox_override("normal",tile(INK,10))
 	balance_delta = caption(root,Rect2(42,145,240,34),"",22)
 	balance_delta.add_theme_constant_override("outline_size",5)
-	location_label = caption(root,Rect2(30,313,175,26),"V11.0   /   "+str(city_names[city]).to_upper(),12,Color.WHITE)
+	location_label = caption(root,Rect2(30,313,175,26),"V11.2.0   /   "+str(city_names[city]).to_upper(),12,Color.WHITE)
 	location_label.add_theme_constant_override("outline_size",4)
 	notice = caption(root,Rect2(236,464,468,48),"",15)
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -657,7 +657,7 @@ func show_phone(page: String = "Home") -> void:
 			items={"Find work":100,"Claim reward":15,"Find boutique":101,"Find kiosk":104,"Claim daily $75":63}
 			description += "\nServe 3 shoppers today • %d/3    /    %s"%[mini(counter_sales,3),NEWS[market_event]]
 		"Settings":
-			description = "V11.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
+			description = "V11.2.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
 			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26,"Audio":"Audio"}
 		"Garage":
 			description = "Atlantic Motors    /    Cash $%d"%cash
@@ -1387,7 +1387,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	location_label.text = "V11.0   /   "+str(city_names[city]).to_upper()
+	location_label.text = "V11.2.0   /   "+str(city_names[city]).to_upper()
 	hud.text = "$%d" % cash
 	summary.text = "DAY  %d" % day
 	status_line.text = "Bank $%d    Debt $%d    Stock %d" % [savings,debt,stock]
@@ -1829,7 +1829,7 @@ func build_oceanfront() -> void:
 	cube(Vector3(0,-0.3,-6),Vector3(68,0.5,400),Color("aaa79c"))
 
 	build_water()
-	cube(Vector3(22,0.02,-6),Vector3(5,0.15,400),Color("c4ad92"))
+	cube(Vector3(22,0.02,-6),Vector3(5,0.15,400),Color("b9b7ae"))
 	for x in [0,-14]:
 		cube(Vector3(x,0,-6),Vector3(5,0.12,400),Color("424b52"))
 		for i in range(100):
@@ -1858,8 +1858,13 @@ func build_oceanfront() -> void:
 			add_architecture(p,h,i)
 			add_window_batch(p,int(h/2)-1)
 		if i%2==0 and absf(z+180.0)>8.0:
-			cube(Vector3(20,1.5,z),Vector3(0.15,3,0.15),Color("394b55"))
-			lamps.append(cube(Vector3(20,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba")))
+			var post:=Vector3(20.75,0,z)
+			var finish:=Color("485761")
+			pier.box(post+Vector3.UP*1.88,Vector3(.09,3.65,.09),finish)
+			pier.box(post+Vector3.UP*.37,Vector3(.22,.61,.22),finish)
+			pier.box(post+Vector3(.33,3.68,0),Vector3(.82,.085,.11),finish)
+			pier.box(post+Vector3(.65,3.6,0),Vector3(.38,.12,.33),finish)
+			lamps.append(cube(post+Vector3(.65,3.47,0),Vector3(.26,.17,.24),Color("fff1ba")))
 	var all_sites := sites+extra_sites
 	var all_names := names+extra_names
 	for i in range(all_sites.size()):
@@ -1897,9 +1902,14 @@ func street_details() -> void:
 			build_coastal_palm(tree_pos)
 			var p := Vector3(25,0,z-5 if z!=36 else 34)
 			build_coastal_palm(p)
-			cube(Vector3(21,0.45,z-4),Vector3(1.7,0.16,0.55),Color("987655"))
-			for x in [20.4,21.6]:
-				cube(Vector3(x,0.22,z-4),Vector3(0.12,0.45,0.45),Color("46515a"))
+			# Keep the bike lane clear. All slats run parallel to the water.
+			var seat:=Vector3(21,0,z-4)
+			for j in 4:
+				pier.box(seat+Vector3(-.21+j*.14,.5,0),Vector3(.122,.071,1.85),Color("b28761"))
+				pier.box(seat+Vector3(-.28-.025*j,.62+j*.105,0),Vector3(.072,.091,1.85),Color("a87b57"),.2)
+			for side in [-.71,.71]:
+				pier.box(seat+Vector3(0,.29,side),Vector3(.44,.4,.08),Color("40515a"))
+				pier.box(seat+Vector3(-.37,.74,side),Vector3(.065,.56,.063),Color("40515a"),.2)
 		if i%8==0:
 			var guest := Node3D.new()
 			world.add_child(guest)
@@ -2002,7 +2012,7 @@ func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 	var wall: Color = palette[idx%palette.size()]
 	var accent: Color = trim[idx%trim.size()]
 	var h := 3.4 if idx%3!=0 else 4.2
-	var front := -1.0 if p.x>0 else 1.0
+	var front := -1.0 if p.x>0 and idx!=5 else 1.0
 	var unit := COOLER.instantiate() as Node3D
 	world.add_child(unit)
 	unit.position = p+Vector3(-front,h+0.15,0.8)
@@ -3090,10 +3100,14 @@ func apply_graphics() -> void:
 	sun_light.shadow_enabled = graphics_mode>0
 	sun_light.directional_shadow_max_distance = [18.0,28.0,42.0][graphics_mode]
 	view_limit = [48.0,78.0,110.0][graphics_mode]
+	var plane:=water.mesh as PlaneMesh
+	plane.subdivide_width=[68,90,110][graphics_mode]
+	plane.subdivide_depth=[87,131,175][graphics_mode]
+	atlantic.set_shader_parameter("mobile",graphics_mode==0)
 	camera.far = 130.0
 	for mesh in world.get_children():
 		if mesh is GeometryInstance3D and mesh.visibility_range_end in [0.0,48.5,78.5,110.5]:
-			if mesh==water or mesh is MultiMeshInstance3D and absf(mesh.position.x)>22.: continue
+			if mesh==water or (mesh is MultiMeshInstance3D and mesh.multimesh.mesh==pier.unit): continue
 			if mesh is MeshInstance3D and mesh.get_aabb().size.length()>22.: continue
 			mesh.visibility_range_end=view_limit+.5
 	update_blocks()
@@ -3109,8 +3123,8 @@ var water := MeshInstance3D.new()
 func build_water() -> void:
 	var plane := PlaneMesh.new()
 	plane.size=Vector2(70,176)
-	plane.subdivide_width=90
-	plane.subdivide_depth=114
+	plane.subdivide_width=68 if graphics_mode==0 else 90
+	plane.subdivide_depth=87 if graphics_mode==0 else 131
 	water.mesh=plane
 	var noise:=FastNoiseLite.new()
 	noise.seed=3614

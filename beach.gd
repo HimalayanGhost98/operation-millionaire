@@ -10,6 +10,7 @@ var shade_material:=StandardMaterial3D.new()
 var seed_rng:=RandomNumberGenerator.new()
 var cyclist:Node3D
 var visitor_timer:=0.
+var rack_bikes:Array[Node3D]=[]
 
 func elevation(x:float,z:float)->float:
 	if x<=24.35 or x>=40: return 0.
@@ -45,6 +46,7 @@ func build(game):
 			g.world.add_child(bike)
 			bike.position=Vector3(18.77,.12,z+3)
 			bike.rotation.y=.44
+			rack_bikes.append(bike)
 			builder.box(Vector3(18.78,.61,z+3),Vector3(.055,.06,1.58),Color("425361"))
 			for d in [-.72,.72]:
 				builder.box(Vector3(18.78,.34,z+3+d),Vector3(.055,.58,.055),Color("425361"))
@@ -171,7 +173,7 @@ func volleyball(z:float):
 		builder.box(Vector3(34,1.55+i*.19,z),Vector3(6,.024 if i<4 else .081,.024),white)
 	for i in 25:
 		builder.box(Vector3(31+i*.25,1.93,z),Vector3(.017,.76,.017),white)
-	g.rounded(Vector3(35,.16,z+1.4),Vector3.ONE*.32,Color("f3c55d"),g.world)
+	g.rounded(Vector3(35,.185,z+1.4),Vector3.ONE*.32,Color("f3c55d"),g.world)
 
 func print_step():
 	var p:Vector3=g.player.position
@@ -189,11 +191,12 @@ func tick(dt):
 	visitor_timer-=dt
 	if visitor_timer<0:
 		visitor_timer=.21
+		for bike in rack_bikes: bike.visible=bike.position.distance_squared_to(p)<484
 		var cold:bool=int((g.day-1)/30.)%4==0
 		for i in guests.size():
 			var n:=guests[i]
 			n.visible=(i%2==0 or not cold) and g.market_event!=2 and p.distance_squared_to(n.position)<(576. if g.graphics_mode==0 else 1600.)
-		cyclist.visible=g.market_event!=2 and absf(p.x-20.)<29 and absf(cyclist.position.z-p.z)<26
+		cyclist.visible=g.market_event!=2 and absf(cyclist.position.z-24)>3. and absf(p.x-20.)<29 and absf(cyclist.position.z-p.z)<26
 	cyclist.position=Vector3(19.78,.15,fposmod(51.-g.clock*3.6+192.,372.)-192.)
 	for i in birds.size():
 		var a:float=g.clock*.27+i

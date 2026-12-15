@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 uniform sampler2D swell : repeat_enable, filter_linear_mipmap;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
+uniform bool mobile=false;
 uniform float storm = 0.0;
 uniform float dusk = 0.0;
 uniform float sunrise = 0.0;
@@ -33,7 +34,8 @@ void fragment(){
 	float drift=texture(swell,p*.023+vec2(t*.014,0.)).r;
 	float a=texture(swell,p*vec2(.14,.095)+vec2(t*.061,t*.012)).r;
 	float b=texture(swell,vec2(.23*p.x-.18*p.y,.14*p.x+.28*p.y)+vec2(.095,-.04)*t).r;
-	float fleck=texture(swell,p*.67+vec2(.19*t,.035*t)+a*.085).r;
+	float fleck=b;
+	if (!mobile || p.x<54.) fleck=texture(swell,p*.67+vec2(.19*t,.035*t)+a*.085).r;
 	float wash=45.4+.46*sin(t*1.2+p.y*.44+drift*4.)+2.1*(drift-.5)+.85*(a-.5)+.3*(b-.5);
 	float d=p.x-wash;
 	float depth=smoothstep(0.,21.,d+drift*4.-1.5);
@@ -49,7 +51,8 @@ void fragment(){
 	float lace=1.-smoothstep(.03,1.15,abs(break_distance));
 	float foam=shore+smoothstep(.43,.74,.36*b+.64*fleck+lace*.3+height*.26)*(.9*lace+.54*(1.-smoothstep(.5,4.,d)));
 	sea=mix(sea,vec3(.90,.95,.93),clamp(foam*(.48+fleck),0.,.95));
-	float sand=texture(grain,p*.52).r;
+	float sand=.9;
+	if(p.x<48.) sand=texture(grain,p*.52).r;
 	vec3 beach=mix(vec3(.91,.82,.63),vec3(.60,.53,.42),smoothstep(41.,44.7,p.x+drift-.5))*sand;
 	vec3 color=mix(beach,sea,smoothstep(-.17,.07,d));
 	float haze=smoothstep(38.,240.,length(p-CAMERA_POSITION_WORLD.xz));

@@ -427,6 +427,74 @@ func run() -> void:
 	check(game.shore.riding and game.player.position.z<18,"Cycle lane")
 	game.context_action()
 	game.direction=Vector2.ZERO
+	var clear_path:=true
+	for z in range(-190,185):
+		if game.blocked_at(Vector2(19.78,z)): clear_path=false
+	check(clear_path,"Cycle lane remains open by kiosk and pier")
+	game.player.position=game.destinations[4]
+	check(game.nearest()==5,"Kiosk still accessible from the marked point")
+	check(game.sound.activated and game.coast_audio.stream in game.sound.WATER,"Interaction starts recorded waves")
+	check(game.engine.stream is AudioStreamWAV and game.engine.stream.loop_mode!=0,"Engine loops")
+	check(game.sound.wind.stream==game.sound.WIND and game.sound.gull.stream==game.sound.GULL,"Field recordings connected")
+	check(game.engine.bus=="Vehicles" and game.sound.splash is AudioStreamPlayer3D,"Vehicle bus and positional splash")
+	game.player.position=Vector3(21,0,24)
+	game.walk_velocity=Vector3.ZERO
+	for i in 900: game.move_player_step(game.player.position+Vector3(.1,0,0))
+	check(game.player.position.x>107 and game.player.position.y>2,"Walk entire pier to end rail")
+	for i in 60: game.move_player_step(game.player.position+Vector3(0,0,.1))
+	check(game.player.position.z<27 and game.player.position.y>2,"End rail retains player")
+	game.walk_route(3)
+	for i in 600:
+		if not game.guiding: break
+		game._process(.11)
+	check(game.life.nearby()==2,"Route back to apartment from pier")
+	game.player.position=Vector3(50,game.pier.level(50),24)
+	game._process(.1)
+	game.context_action()
+	check(game.life.talking==game.shore.angler and game.phone.visible and not game.player.visible,"Finn close-up")
+	game.close_phone()
+	check(game.player.visible and game.life.talking==null,"Exit portrait")
+	game.walk_velocity=Vector3.ZERO
+	game.player.position=game.life.doors[9]
+	game.context_action()
+	game.player.position=Vector3(0,0,-.83)
+	game.context_action()
+	check(game.life.inside==9 and game.phone.visible,"Walk-in tackle desk")
+	wallet=game.cash
+	game.phone_action(game.shore.gear.bind("rod",35))
+	game.phone_action(game.shore.gear.bind("drag",25))
+	check(game.life.state.drag==1 and game.cash==wallet-60,"Purchase rod and upgrade indoors")
+	game.close_phone()
+	game.car_key()
+	check(game.shore.on_pier(),"Exit tackle shop above deck")
+	game.player.position=Vector3(62,2.32,24)
+	game.camera_command(2)
+	game.head_pitch=-1.55
+	game._process(.1)
+	check(game.camera.basis.z.y>.99,"Look directly down from rail")
+	game.camera_command(2)
+	game.context_action()
+	game._process(.1)
+	check(game.shore.rig.pose.active and game.shore.rig.gear.visible,"Arm pose and gear active")
+	game.direction=Vector2.UP
+	game._process(.1)
+	check(game.shore.stage==0 and not game.shore.rig.gear.visible,"Walking breaks cast safely")
+	game.direction=Vector2.ZERO
+	game.player.position=Vector3(40,0,5)
+	var steps=game.beach.step_index
+	game.beach.print_step()
+	check(game.beach.step_index!=steps,"Footprints on sand")
+	check(game.beach.elevation(27.5,6)>.2 and game.beach.elevation(27.5,12)<.1,"Low access path through dunes")
+	game.driving=true
+	game.player.position=Vector3(-4,0,0)
+	game.walkers[0].visible=true
+	game.walkers[0].position=Vector3(0,0,0)
+	check(game.travel_blocked(Vector2.ZERO) and game.travel_blocked(Vector2(22,24)),"Car avoids pedestrian and boardwalk")
+	game.driving=false
+	game.save_game()
+	game.life.state.drag=0
+	game.load_game()
+	check(game.life.state.drag==1 and game.life.state.caught>=1,"Rod and fishing stats round trip")
 	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
 	for audio in [game.sound.effects,game.sound.splash,game.sound.wind,game.sound.gull,game.sound.room]: audio.stop()
 	game.foot_audio.stop()

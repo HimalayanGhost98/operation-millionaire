@@ -1,4 +1,4 @@
-# V10 asset provenance
+# Operation Millionaire asset provenance
 
 Quaternius provided three free Standard editions under CC0 1.0. The release uses selected exports, not the source ZIPs. Licenses accompany the derived files in `assets/quaternius`.
 
@@ -10,7 +10,7 @@ Quaternius provided three free Standard editions under CC0 1.0. The release uses
 
 To rebuild, install Pillow and run `python3 tools/game_assets.py /path/to/archives` with the three Standard archives. The script maps rotation tracks by bone name. Game code handles translation. Use Godot 4.4.1 to reimport and retain the checked-in mobile texture settings.
 
-[Kenney Car Kit 3.1](https://kenney.nl/assets/car-kit) is CC0. The files came from [this pinned mirror](https://github.com/Arslan12216775/kenney_car-kit/tree/153591d606970058a4d0e44aeadf435c2d3f89ed/Models/GLB%20format). Only the sedan, SUV, sports sedan, truck, van, taxi and [license](../assets/kenney/License.txt) were copied. The license expressly permits commercial use. The motorcycle is original procedural geometry. Engine, ambient vehicle, waves and footstep audio are synthesized in game.
+[Kenney Car Kit 3.1](https://kenney.nl/assets/car-kit) is CC0. The files came from [this pinned mirror](https://github.com/Arslan12216775/kenney_car-kit/tree/153591d606970058a4d0e44aeadf435c2d3f89ed/Models/GLB%20format). Only the sedan, SUV, sports sedan, truck, van, taxi and [license](../assets/kenney/License.txt) were copied. The license expressly permits commercial use. The motorcycle is original procedural geometry. V10 used synthesized vehicle, surf and footstep audio. See below for the recordings used since V11.
 
 The main street grid is a compressed interpretation of the Virginia Beach Oceanfront. The separate map previews use [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) data under ODbL. No new surveyed locations or accurate travel times are asserted.
 
