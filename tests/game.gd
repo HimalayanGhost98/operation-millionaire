@@ -258,6 +258,17 @@ func run() -> void:
 		var gap = game.player.position.distance_to(game.destinations[target_index])
 		print("Route ",game.nav_names[target_index]," remaining ",snappedf(gap,0.1))
 		check(gap < (3.1 if target_index==1 else 0.8),"Route endpoint")
+	game.ventures=[true,true,true]
+	game.venture_stock=[2,4,2]
+	game.refresh()
+	for i in 3:
+		game.player.position=game.destinations[7+i]
+		var prior = game.cash
+		game.serve_venture(i)
+		check(game.cash==prior+game.VENTURE_PRICE[i],"Counter service %d"%i)
+	check(game.venture_rentals==1 and not game.bike_rack[3].visible,"Rental leaves display")
+	game.end_day()
+	check(game.bike_rack[3].visible and game.venture_rentals==0,"Rental returns")
 	var batches := 0
 	var panes := 0
 	for child in game.world.get_children():

@@ -23,6 +23,7 @@ var detail_elapsed := 0.0
 var local_profit := [0,0]
 var ventures := [false,false,false]
 var venture_sites := [Vector3(8,0,66),Vector3(15,0,-78),Vector3(8,0,-174)]
+var bike_rack: Array[Node3D] = []
 var venture_signs: Array[Label3D] = []
 var venture_stock := [0,0,0]
 var venture_staff := [false,false,false]
@@ -1197,6 +1198,7 @@ func end_day(show_message: bool = true) -> void:
 		cash += sold*18-8
 		last_revenue += sold*18
 		last_expenses += 8
+		last_sales += sold
 	for i in range(3):
 		if not ventures[i]: continue
 		var sold := mini(maxi(0,int(venture_stock[i])-(venture_rentals if i==1 else 0)),maxi(0,int(int(VENTURE_LIMIT[i])*demand)-int(venture_manual[i]))) if venture_staff[i] else 0
@@ -1233,6 +1235,8 @@ func end_day(show_message: bool = true) -> void:
 	refresh()
 	save_game()
 func refresh() -> void:
+	for i in bike_rack.size():
+		bike_rack[i].visible = not ventures[1] or i<int(venture_stock[1])-venture_rentals
 	for i in range(venture_signs.size()):
 		venture_signs[i].text = str(VENTURE_NAMES[i]) + (" | OWNED" if ventures[i] else " | $%d" % VENTURE_COST[i])
 		venture_signs[i].modulate = Color("58d68d") if ventures[i] else Color("f0a05a")
@@ -2275,7 +2279,7 @@ func market_report() -> void:
 	var dialog := AcceptDialog.new()
 	add_child(dialog)
 	dialog.title = "Market and daily report"
-	dialog.dialog_text = "Season: %s\nDemand: %d%% of normal\nWholesale (10 items): $%d\n\nLast daily local boutique sales: %d\nRevenue: $%d\nLocal operating costs and interest: $%d\nNet before inventory costs: $%d" % [["Winter","Spring","Summer","Fall"][int((day-1)/30.0)%4],int(market_demand()*100),wholesale_cost(),last_sales,last_revenue,last_expenses,last_revenue-last_expenses]
+	dialog.dialog_text = "Season: %s\nDemand: %d%% of normal\nWholesale (10 items): $%d\n\nLast closing • units sold: %d\nRevenue: $%d\nExpenses at closing: $%d\nNet before inventory costs: $%d" % [["Winter","Spring","Summer","Fall"][int((day-1)/30.0)%4],int(market_demand()*100),wholesale_cost(),last_sales,last_revenue,last_expenses,last_revenue-last_expenses]
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered()
@@ -2599,7 +2603,9 @@ func show_geo_3d() -> void:
 			var k := int(progress)
 			var p := route[k].lerp(route[k+1],progress-k)
 			traffic[j].visible = absf(p.x)<48 and absf(p.y)<198
-			traffic[j].position = Vector3(p.x,0.04,p.y)
+			var position := Vector3(p.x,0.04,p.y)
+			if traffic[j].visible: Vehicle.roll(traffic[j],traffic[j].position.distance_to(position))
+			traffic[j].position = position
 			var heading := route[k+1]-route[k]
 			traffic[j].rotation.y = atan2(-heading.x,-heading.y)
 	)
@@ -2841,25 +2847,58 @@ func build_venture_sites() -> void:
 			build_retail_facade(p,27,"COASTAL COFFEE")
 			obstacles.append(Rect2(p.x-2.8,p.z-2.8,5.6,5.6))
 			for j in range(2):
+				var table_z := -1.4+j*2.8
+				for side in [-1,1]:
+					var stool := p+Vector3(-3.38,0.0,table_z+side*0.67)
+					cube(stool+Vector3.UP*0.48,Vector3(0.46,0.10,0.46),Color("a46143"))
+					cube(stool+Vector3.UP*0.23,Vector3(0.12,0.44,0.12),Color("34465d"))
+				var cup := CylinderMesh.new()
+				cup.top_radius=0.084
+				cup.bottom_radius=0.058
+				cup.height=0.18
+				cup.radial_segments=10
+				vehicles.part(world,cup,p+Vector3(-3.32,0.9,table_z),Color("fff3d6"))
 				cube(p+Vector3(-3.4,0.75,-1.4+j*2.8),Vector3(0.9,0.12,0.9),Color("9d8264"))
 				cube(p+Vector3(-3.4,0.35,-1.4+j*2.8),Vector3(0.15,0.7,0.15),Color("34465d"))
 		elif i==1:
 			build_retail_facade(p,28,"BOARDWALK BIKE RENTALS")
 			obstacles.append(Rect2(p.x-2.8,p.z-2.8,5.6,5.6))
 			for j in range(4):
-				var q := p+Vector3(-3.1,0,-1.8+j*1.2)
-				for offset in [-0.38,0.38]:
-					rounded(q+Vector3(0,0.35,offset),Vector3(0.12,0.68,0.68),Color("26333d"),world)
-				cube(q+Vector3(0,0.52,0),Vector3(0.12,0.12,0.85),Color("58a6a0"))
-				cube(q+Vector3(0,0.78,0.32),Vector3(0.45,0.07,0.08),Color("34465d"))
+				var bike := Node3D.new()
+				world.add_child(bike)
+				bike.position = p+Vector3(-3.34,0.03,-1.72+j*1.15)
+				bike.rotation.y=0.76
+				bike_rack.append(bike)
+				var rim := TorusMesh.new()
+				rim.inner_radius=0.294
+				rim.outer_radius=0.35
+				rim.rings=16
+				rim.ring_segments=6
+				for offset in [-0.5,0.5]:
+					var wheel := MeshInstance3D.new()
+					wheel.mesh=rim
+					wheel.position=Vector3(0,0.35,offset)
+					wheel.rotation.z=PI/2
+					wheel.material_override=materials[Color("424b52")]
+					bike.add_child(wheel)
+					var fork := cube(Vector3(0,0.58,offset*0.8),Vector3(0.055,0.54,0.055),colors[j],bike)
+					fork.rotation.x=-offset*0.78
+				cube(Vector3(0,0.43,0),Vector3(0.055,0.06,0.95),colors[j],bike)
+				cube(Vector3(0,0.73,0),Vector3(0.055,0.06,0.71),colors[j],bike)
+				cube(Vector3(0,0.88,-0.27),Vector3(0.16,0.075,0.24),Color("34465d"),bike)
+				cube(Vector3(0,0.9,0.28),Vector3(0.45,0.065,0.07),Color("34465d"),bike)
 		else:
-			cube(p+Vector3(0,1.35,0),Vector3(2.6,2.3,4.8),Color("d9b16b"))
-			cube(p+Vector3(0,1.1,2.8),Vector3(2.5,1.8,1.4),Color("eee6d6"))
-			cube(p+Vector3(-1.32,1.65,-0.5),Vector3(0.06,0.9,2.1),Color("34465d"))
-			cube(p+Vector3(-1.6,1.1,-0.5),Vector3(0.6,0.1,2.2),Color("9d8264"))
-			for x in [-1.15,1.15]:
-				for z in [-1.6,2.1]:
-					rounded(p+Vector3(x,0.42,z),Vector3(0.38,0.8,0.8),Color("26333d"),world)
+			var van := vehicles.build(4)
+			world.add_child(van)
+			van.position=p+Vector3(0,0,0.42)
+			van.rotation.y=PI
+			van.scale=Vector3(1.82,1.85,1.88)
+			cube(p+Vector3(0,2.17,-0.54),Vector3(2.56,1.55,3.43),Color("e3a447"))
+			cube(p+Vector3(-1.32,1.86,-0.5),Vector3(0.08,0.92,2.44),Color("213849"))
+			cube(p+Vector3(-1.57,1.4,-0.5),Vector3(0.58,0.1,2.5),Color("9d8264"))
+			for stripe in 9:
+				var awning := cube(p+Vector3(-1.77,2.54,-1.86+stripe*0.34),Vector3(1.05,0.08,0.34),Color("cc5840") if stripe%2 else Color("ffefd4"))
+				awning.rotation.z=0.22
 			obstacles.append(Rect2(p.x-1.4,p.z-2.5,2.8,6.1))
 		var label := Label3D.new()
 		world.add_child(label)
