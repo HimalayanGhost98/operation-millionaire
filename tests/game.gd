@@ -271,6 +271,30 @@ func run() -> void:
 	check(game.bike_rack[3].visible and game.venture_rentals==0,"Rental returns")
 	var batches := 0
 	var panes := 0
+	game.city=0
+	game.cash=500
+	for i in game.life.doors.size():
+		game.player.position=Vector3(-4,0,0)
+		game.walk_route(11+i)
+		for tick in 800:
+			if not game.guiding: break
+			game._process(.12)
+		check(game.life.nearby()==i,"Door route "+str(i))
+		game.context_action()
+		check(game.interior and game.life.inside==i,"Enter "+str(i))
+		game.direction=Vector2.UP
+		for tick in 20: game._process(.09)
+		game.direction=Vector2.ZERO
+		check(game.player.position.z>-1.3 and game.player.position.z<0,"Counter collision")
+		game.context_action()
+		check(game.phone.visible,"Service")
+		if i==4:
+			game.phone_action(game.life.buy.bind("Coffee",4))
+			check(game.cash==496 and game.life.state.energy==100,"Coffee")
+		else: game.close_phone()
+		game.player.position=Vector3(0,0,4.6)
+		game.context_action()
+		check(not game.interior and game.life.nearby()==i,"Leave")
 	for child in game.world.get_children():
 		if child is MultiMeshInstance3D:
 			batches += 1

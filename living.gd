@@ -1,0 +1,191 @@
+extends RefCounted
+
+# One furnished room exists at a time. Coordinates are local to the V10 shop camera.
+const PLACES = ["Market","Grocer","Apartment","Outfitters","Café","Grill","Hotel","Bank","Motors"]
+const SITES = [0,2,3,6,7,9,12]
+var doors := []
+var inside := -1
+var hall: Node3D
+var bounds := []
+var state := {"energy":80,"food":80,"style":0,"paint":0}
+var g
+
+func setup(game):
+	g=game
+	for i in PLACES.size():
+		var p: Vector3 = (g.sites+g.extra_sites)[SITES[i]] if i<7 else Vector3(-25,0,54-(i-7)*12)
+		var side := -signf(p.x)
+		var door := p+Vector3(side*2.66,0,0)
+		doors.append(p+Vector3(side*4,0,0))
+		g.destinations.append(doors.back())
+		g.nav_names.append(PLACES[i])
+		g.cube(door+Vector3.UP*1.09,Vector3(.11,2.18,1.37),Color("173342"))
+		g.cube(door+Vector3(side*.07,1.33,0),Vector3(.05,1.49,1.18),Color("668e9f"))
+		g.cube(door+Vector3(side*.14,1,.39),Vector3(.08,.52,.06),g.MINT)
+		g.sign_at(door+Vector3(side*.4,2.3,0),"◆ "+PLACES[i])
+		g.world.get_child(-1).visibility_range_begin=0
+
+func restore(data):
+	if data is Dictionary:
+		for k in state:
+			if data.get(k) is float or data.get(k) is int:
+				state[k]=clampi(int(data[k]),0,100)
+
+func nearby():
+	if g.city!=0: return -1
+	for i in doors.size():
+		if doors[i].distance_squared_to(g.player.position)<3.24: return i
+	return -1
+
+func fixture(x,z,w,d,h,color):
+	bounds.append(Rect2(x-w*.5-.28,z-d*.5-.28,w+.56,d+.56))
+	return g.cube(Vector3(x,h*.5,z),Vector3(w,h,d),color,hall)
+
+func build_room():
+	hall=Node3D.new()
+	g.add_child(hall)
+	var accent := Color(["25595d","395880","945849","674762","3c6653","934435","354461","1e5266","343949"][inside])
+	if inside==2 and state.paint: accent=Color("147c86")
+	var ivory := Color("f6eada")
+	var wood := Color("996548")
+	g.cube(Vector3(0,-.11,0),Vector3(14,.22,12),Color("dfc9aa"),hall)
+	g.cube(Vector3(0,1.8,-6),Vector3(14,3.6,.18),accent,hall)
+	var title := Label3D.new()
+	hall.add_child(title)
+	title.position=Vector3(0,2.5,-5.86)
+	title.text="OCEANFRONT   /   "+PLACES[inside].to_upper()
+	title.pixel_size=.008
+	for side in [-1,1]:
+		g.cube(Vector3(side*6.85,.63,0),Vector3(.22,1.26,12),accent,hall)
+		g.cube(Vector3(side*3,3.15,-5.85),Vector3(5,.07,.12),Color("fff1ba"),hall)
+	fixture(0,-2,3,1,1,accent)
+	g.cube(Vector3(0,1.04,-2),Vector3(3.1,.08,1.1),ivory,hall)
+	g.cube(Vector3(.8,1.3,-2),Vector3(.55,.44,.11),Color("213341"),hall)
+	g.cube(Vector3(.8,1.3,-1.93),Vector3(.46,.29,.03),g.MINT,hall)
+	g.cube(Vector3(0,.012,4.8),Vector3(2,.02,.9),accent,hall)
+	if inside!=2:
+		var clerk := Node3D.new()
+		hall.add_child(clerk)
+		clerk.position=Vector3(0,0,-3.25)
+		g.person(clerk,inside%2==0)
+		clerk.rotation.y=PI
+		g.animate_person(clerk,false)
+	for side in [-1,1]:
+		var x: float=side*4.4
+		if inside in [2,6] and side<0:
+			fixture(x,-2,2.7,4,.55,wood)
+			g.cube(Vector3(x,.68,-2),Vector3(2.68,.26,4),ivory,hall)
+			g.cube(Vector3(x,.84,-1.1),Vector3(2.7,.08,2.2),accent,hall)
+			g.cube(Vector3(x,.89,-3.35),Vector3(2,.2,.75),Color.WHITE,hall)
+		elif inside==8:
+			var car=g.vehicles.build(0 if side<0 else 2)
+			hall.add_child(car)
+			car.position=Vector3(x,0,0)
+			bounds.append(Rect2(x-1.3,-2.4,2.6,4.8))
+		elif inside in [0,1,3]:
+			for row in 3:
+				var y:=.45+row*.52
+				g.cube(Vector3(x,y,-2),Vector3(2.6,.09,.9),wood,hall)
+				for j in 5:
+					g.cube(Vector3(x-1+j*.5,y+.21,-2),Vector3(.35,.32,.5),[accent,ivory,Color("eea552")][(row+j)%3],hall)
+			bounds.append(Rect2(x-1.6,-2.8,3.2,1.6))
+		else:
+			fixture(x,-1,2,1,.8,wood)
+			for z in [-2.2,.2]:
+				fixture(x,z,1.6,.74,.52,accent)
+				g.cube(Vector3(x,.78,z+signf(z+1)*.35),Vector3(1.6,.65,.11),accent,hall)
+
+func enter(i):
+	if g.interior or g.driving or i<0: return
+	inside=i
+	g.interior=true
+	g.world.hide()
+	build_room()
+	g.player.position=Vector3(0,0,3)
+	g.walk_velocity=Vector3.ZERO
+	g.yaw=0
+	g.head_yaw=0
+	g.notice.text="Walk to the counter • Leave via the front mat"
+
+func leave():
+	hall.queue_free()
+	bounds.clear()
+	g.world.show()
+	g.interior=false
+	g.player.position=doors[inside]
+	g.walk_velocity=Vector3.ZERO
+	inside=-1
+
+func prompt():
+	if inside>=0:
+		if g.player.position.distance_to(Vector3(0,0,4.6))<1.5: return "Exit"
+		if g.player.position.distance_to(Vector3(0,0,-2))<2.45: return PLACES[inside]+" • Service"
+		return ""
+	var i=nearby()
+	if i>=0: return "Enter "+PLACES[i]
+	return ""
+
+func use():
+	if inside>=0:
+		if prompt()=="Exit": leave()
+		elif prompt()!="": g.show_phone(PLACES[inside])
+		return true
+	var i=nearby()
+	if i>=0:
+		enter(i)
+		return true
+	return false
+
+func page(name,items):
+	if name=="Explore":
+		for i in PLACES.size(): items[PLACES[i]]=route.bind(11+i)
+		return "Walk to a mint door. Use the counter inside for service."
+	if inside<0 or name!=PLACES[inside]: return ""
+	if inside==7: items["Banking"]="Bank"
+	elif inside==8: items["Showroom"]="Garage"
+	elif inside in [2,6]:
+		items["Sleep • $45" if inside==6 else "Rest until morning"]=buy.bind("Rest",45 if inside==6 else 0)
+		if inside==2: items["Change décor"]=buy.bind("Decor",0)
+	elif inside==3: items["Coastal tee • $25"]=buy.bind("Tee",25)
+	else:
+		items["Lunch • $12"]=buy.bind("Lunch",12)
+		items["Coffee • $4"]=buy.bind("Coffee",4)
+	if inside==1: items["Wholesale order"]=original.bind(2)
+	elif inside in [0,3,4,5,6]: items["Work shift • +$120"]=original.bind(SITES[inside])
+	return "Cash $%d   /   Energy %d   /   Fullness %d"%[g.cash,state.energy,state.food]
+
+func original(site):
+	leave()
+	g.site_action(site)
+
+func route(i):
+	g.walk_route(i)
+
+func buy(item,cost):
+	if g.cash<cost:
+		g.notice.text="Insufficient cash."
+		return
+	g.cash-=cost
+	match item:
+		"Rest":
+			state.energy=100
+			g.end_day()
+		"Decor":
+			state.paint=1-state.paint
+			hall.queue_free()
+			bounds.clear()
+			build_room()
+		"Tee":
+			state.style=1
+			dress()
+		"Lunch": state.food=mini(100,state.food+35)
+		"Coffee": state.energy=mini(100,state.energy+20)
+	g.refresh()
+	g.save_game()
+
+func dress():
+	if state.style:
+		var body=g.player.get_node("Resident/Armature/Skeleton3D/SuperHero_Male")
+		var cloth=body.mesh.surface_get_material(0).duplicate()
+		cloth.albedo_color=Color("83dfea")
+		body.material_override=cloth

@@ -176,6 +176,8 @@ func sign_at(pos: Vector3, value: String) -> void:
 	l.outline_size = 4
 	world.add_child(l)
 	l.position = pos
+var life := preload("res://living.gd").new()
+
 func _ready() -> void:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
@@ -222,6 +224,7 @@ func _ready() -> void:
 	build_venture_sites()
 	street_details()
 	coastal_details()
+	life.setup(self)
 	batch_street_detail()
 	room = Node3D.new()
 	add_child(room)
@@ -274,6 +277,7 @@ func _ready() -> void:
 	camera.position = player.position + Vector3(0,4,7)
 	camera.current = true
 	load_game()
+	life.dress()
 	decorate_city()
 	make_ui()
 	apply_graphics()
@@ -573,7 +577,9 @@ func show_phone(page: String = "Home") -> void:
 	var items := {}
 	match page:
 		"Home":
-			items={"Bank":"Bank","Businesses":"Businesses","Inventory":"Inventory","Garage":"Garage","Properties":"Properties","Route":"Route","Missions":"Missions","Settings":"Settings","Save":30,"End day":31}
+			items={"Bank":"Bank","Businesses":"Businesses","Inventory":"Inventory","Garage":"Garage","Properties":"Properties","Route":"Route","Missions":"Missions","Settings":"Settings","Save":30,"More":"More"}
+		"More":
+			items={"Explore":"Explore","End day":31}
 		"Bank":
 			description = "Bank $%d    /    Debt $%d    /    Reserve $%d\nDaily loan interest 0.05%%    /    Credit limit $5,000" % [savings,debt,economy_reserve]
 			items={"Deposit $100":2,"Withdraw $100":3,"Borrow $500":0,"Repay up to $500":1,"Reserve $100":25,"Release reserve":33}
@@ -625,6 +631,8 @@ func show_phone(page: String = "Home") -> void:
 				items["Sell   $%d"%resale()]=48
 				items["Service   $%d"%(ceili(100-condition)*2)]=49
 				items["Locate vehicle"]=110
+		_:
+			description=life.page(page,items)
 	var index := 0
 	for label in items:
 		var rect := Rect2(24+280*(index%2),139+63*floori(index/2.0),273,54)
@@ -634,6 +642,10 @@ func show_phone(page: String = "Home") -> void:
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func phone_action(id: Variant) -> void:
+	if id is Callable:
+		close_phone()
+		id.call()
+		return
 	if id is String:
 		show_phone(id)
 		return
@@ -1018,6 +1030,11 @@ func _process(dt: float) -> void:
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
+		if life.inside>=0:
+			action.text=life.prompt()
+			action.disabled=action.text.is_empty()
+			if action.disabled: action.text="Find counter"
+			return
 		serve_queue(dt)
 		premium_display.visible = active_local<0 and int(shop_levels[city])>=2
 		shop_employee.rotation.y = sin(clock*1.4)*0.25
@@ -1043,6 +1060,11 @@ func _process(dt: float) -> void:
 		action.text="Stop walking"
 		action.disabled=false
 		return
+	var prompt: String=life.prompt()
+	if prompt!="":
+		action.text=prompt
+		action.disabled=false
+		return
 	var venture_idx := nearby_venture()
 	if venture_idx>=0:
 		action.text = "Manage "+str(VENTURE_NAMES[venture_idx]) if ventures[venture_idx] else "Buy "+str(VENTURE_NAMES[venture_idx])
@@ -1062,6 +1084,7 @@ func _process(dt: float) -> void:
 		action.text = "Stop walking" if guiding else "Walk to boutique"
 		action.disabled = false
 func context_action() -> void:
+	if not driving and not guiding and (not interior or life.inside>=0) and life.use(): return
 	if not owned and not driving and not interior and not guiding and nearest()==1:
 		show_phone("Boutique")
 	else: interact()
@@ -1107,7 +1130,10 @@ func interact() -> void:
 	if nearest() < 0 and not driving:
 		walk_route(1)
 		return
-	match nearest():
+	site_action(nearest())
+
+func site_action(site:int) -> void:
+	match site:
 		0:
 			shifts += 1
 			cash += 120
@@ -1260,11 +1286,12 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
+	if f: f.store_string(JSON.stringify({"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
 	if data is Dictionary:
+		life.restore(data.get("living",{}))
 		cash=int(data.get("cash",1000))
 		day=int(data.get("day",1))
 		stock=int(data.get("stock",0))
@@ -1351,6 +1378,9 @@ func menu_action(id: int) -> void:
 				cash-=50
 				reputation=mini(50,reputation+5)
 		5:
+			if life.inside>=0:
+				life.leave()
+				return
 			if interior and active_local>=0:
 				leave_local_store()
 				return
@@ -2020,6 +2050,10 @@ func import_save_dialog() -> void:
 	dialog.popup_centered()
 
 func room_blocked(p: Vector2) -> bool:
+	if life.inside>=0:
+		for obstacle in life.bounds:
+			if obstacle.has_point(p): return true
+		return false
 	if upgrade_display.visible and Rect2(-6.5,-0.3,1.3,2.6).has_point(p): return true
 	for rect in room_obstacles:
 		if rect.has_point(p): return true
