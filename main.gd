@@ -177,6 +177,7 @@ func sign_at(pos: Vector3, value: String) -> void:
 	l.outline_size = 4
 	world.add_child(l)
 	l.position = pos
+var shore := preload("res://shore.gd").new()
 var life := preload("res://living.gd").new()
 
 func _ready() -> void:
@@ -228,7 +229,7 @@ func _ready() -> void:
 	street_details()
 	coastal_details()
 	life.setup(self)
-	batch_street_detail()
+
 	room = Node3D.new()
 	add_child(room)
 	cube(Vector3(0,-0.1,0),Vector3(14,0.2,12),Color("e0c8a2"),room)
@@ -253,6 +254,8 @@ func _ready() -> void:
 	player.position = Vector3(-4,0,0)
 	person(player)
 	contact_shadow(player,0.51,0.39)
+	shore.build(self)
+	batch_street_detail()
 	build_personal_car()
 	for i in range(16):
 		var n := Node3D.new()
@@ -884,6 +887,7 @@ func move_player_step(next: Vector3) -> void:
 func _process(dt: float) -> void:
 	if phone.visible: return
 	clock += dt
+	shore.tick(dt)
 	if notice.text!=shown_notice:
 		shown_notice=notice.text
 		notice_seconds=5.5
@@ -920,6 +924,8 @@ func _process(dt: float) -> void:
 		else:
 			move = guide_move(dt)
 	var target_velocity := drive_input(v,minf(dt,0.1)) if driving else move.limit_length(1)*3.2
+	if shore.riding: target_velocity=Vector3(0,0,clampf(v.y,-1,1)*6)
+	if shore.seated: target_velocity=Vector3.ZERO
 	var previous_position := player.position
 	# Integrate acceleration over elapsed time. Split slow frames for collisions.
 	var remaining := minf(dt,0.2)
@@ -938,7 +944,7 @@ func _process(dt: float) -> void:
 	if is_instance_valid(coast_audio):
 		coast_audio.position=Vector3(maxf(player.position.x,45),0,player.position.z)
 		coast_audio.volume_db=lerpf(coast_audio.volume_db,-65.0 if interior else (-12.0 if night else -8.0),minf(dt*2.0,1.0))
-	if not driving and distance_walked>0.002:
+	if not driving and not shore.riding and distance_walked>0.002:
 		step_timer += distance_walked
 		if step_timer>=0.65:
 			step_timer = 0.0
@@ -947,7 +953,11 @@ func _process(dt: float) -> void:
 	var speed := distance_walked/maxf(dt,0.001)
 	if not driving and speed > 0.12:
 		player.rotation.y = lerp_angle(player.rotation.y,atan2(-travel.x,-travel.z),1.0-exp(-18.0*dt))
-	if driving and vehicle_id==Vehicle.BIKE:
+	if shore.seated:
+		var sitting := player.get_node("Resident/AnimationPlayer") as AnimationPlayer
+		if sitting.current_animation!="Sitting_Idle": sitting.play("Sitting_Idle",.15)
+		player.get_node("Resident").position.y=.08
+	elif shore.riding or (driving and vehicle_id==Vehicle.BIKE):
 		var rider := player.get_node("Resident/AnimationPlayer") as AnimationPlayer
 		if rider.current_animation!="Driving": rider.play("Driving")
 		player.get_node("Resident").position.y=0.36
@@ -1064,7 +1074,8 @@ func _process(dt: float) -> void:
 		action.text="Stop walking"
 		action.disabled=false
 		return
-	var prompt: String=life.prompt()
+	var prompt: String=shore.prompt()
+	if prompt=="": prompt=life.prompt()
 	if prompt!="":
 		action.text=prompt
 		action.disabled=false
@@ -1088,6 +1099,9 @@ func _process(dt: float) -> void:
 		action.text = "Stop walking" if guiding else "Walk to boutique"
 		action.disabled = false
 func context_action() -> void:
+	if not driving and not interior and not guiding and shore.prompt()!="":
+		shore.use()
+		return
 	if not driving and not guiding and (not interior or life.inside>=0) and life.use(): return
 	if not owned and not driving and not interior and not guiding and nearest()==1:
 		show_phone("Boutique")
