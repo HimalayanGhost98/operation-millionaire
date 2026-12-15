@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="238" viewBox="0 0 1024 238">
+<defs>
+ <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#237bb1"/><stop offset="1" stop-color="#15588a"/></linearGradient>
+ <linearGradient id="fish" x2="0" y2="1"><stop stop-color="#547d9a"/><stop offset=".5" stop-color="#d8e9ef"/><stop offset="1" stop-color="#fff"/></linearGradient>
+ <g id="panel">
+ <path d="M7 7H205V166 Q100 169 7 231Z" fill="#aaa69e" stroke="#fffdf2" stroke-width="11"/>
+ <path d="M39 13V206 M72 13V190 M105 13V178 M138 13V169 M171 13V164" stroke="#877e72" stroke-width="3"/>
+ <path d="M32 16V116M64 128V182M79 35V119M127 37V120M158 74V138M184 19V142" stroke="#c3bcae" stroke-width="4"/>
+ <g transform="translate(24 26) rotate(-24 80 75)" stroke="#5d778b" stroke-width="2">
+ <path d="M40 72L56 45 74 37 97 54 116 62 100 69Z M70 87L51 118 80 111 98 90Z" fill="#adc6d6"/>
+ <path d="M9 63Q61 25 129 80L164 58 158 85 162 116 127 92Q51 122 9 63Z" fill="url(#fish)"/>
+ <path d="M44 54 Q57 73 37 84M12 65L29 72 20 74M54 73L82 89 61 87" fill="none"/>
+ <circle cx="31" cy="61" r="5" fill="#182c44" stroke="white"/>
+ </g></g>
+</defs>
+<use href="#panel"/><use href="#panel" transform="translate(1024 0) scale(-1 1)"/>
+<path d="M197 7H827V167H197Z" fill="url(#blue)" stroke="#fffdf2" stroke-width="11"/>
+</svg>
