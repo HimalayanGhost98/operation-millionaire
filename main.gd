@@ -124,7 +124,7 @@ var surface_textures: Dictionary = {}
 var boxes: Dictionary = {}
 var obstacles: Array[Rect2] = []
 var map_elapsed := 0.0
-var surf: Array[MeshInstance3D] = []
+
 var sites := [Vector3(8,0,0),Vector3(-8,0,12),Vector3(-20,0,-12),Vector3(-20,0,24)]
 var names := ["T-Shirt Factory 1602", "Your boutique", "Wholesale market", "Apartment"]
 var colors := [Color("e8a66b"),Color("55b9a3"),Color("e3c66f"),Color("829dc7")]
@@ -901,8 +901,7 @@ func _process(dt: float) -> void:
 		notice_seconds=5.5
 	notice_seconds=maxf(0.0,notice_seconds-dt)
 	notice.modulate.a=minf(1.0,notice_seconds*2.0)
-	for i in range(surf.size()):
-		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
+	water.position.z=roundf(player.position.z/12.0)*12.0
 	var night := night_override or fposmod(clock+life.phase_offset,180.0)>135.0
 	sun_light.light_energy = lerpf(sun_light.light_energy,0.085 if night else (0.38 if market_event==2 else 0.82),minf(dt,1.0))
 	sky.fog_density = 0.013 if market_event==2 else 0.0023
@@ -912,6 +911,14 @@ func _process(dt: float) -> void:
 		var phase := fposmod(clock+life.phase_offset,180.0)
 		materials[Color("fff1ba")].emission_energy_multiplier = 1.6 if night else 0.12
 		var sunset := smoothstep(112.0,130.0,phase)*(1.0-smoothstep(135.0,146.0,phase))
+		var dawn:=1.0-smoothstep(0.,18.,phase)
+		atlantic.set_shader_parameter("storm",1.0 if market_event==2 else 0.0)
+		atlantic.set_shader_parameter("dusk",sunset)
+		atlantic.set_shader_parameter("sunrise",dawn)
+		atlantic.set_shader_parameter("night",1.0 if night else 0.0)
+		var sun_phase:=clampf(phase/135.,0.,1.)
+		sun_light.rotation_degrees=Vector3(-22.-sin(sun_phase*PI)*45.,86.-sun_phase*172.,0.)
+		sunset=maxf(sunset,dawn*.55)
 		sun_light.light_color = Color("95b6ec") if night else Color("ffebd0").lerp(Color("ff9147"),sunset)
 		sky.fog_light_color = Color("213450") if night else Color("bbd9e5").lerp(Color("f6a178"),sunset)
 		var top := Color("14243d") if night else Color("3686c7")
@@ -1754,7 +1761,7 @@ func show_portfolio() -> void:
 
 func build_oceanfront() -> void:
 	cube(Vector3(0,-0.3,-6),Vector3(68,0.5,400),Color("aaa79c"))
-	cube(Vector3(35,-0.1,-6),Vector3(24,0.2,400),Color("e8d2a0"))
+	cube(Vector3(31.55,-0.1,-6),Vector3(17.1,0.2,400),Color("e8d2a0"))
 	build_water()
 	cube(Vector3(22,0.02,-6),Vector3(5,0.15,400),Color("c4ad92"))
 	for x in [0,-14]:
@@ -1856,9 +1863,6 @@ func street_details() -> void:
 		cube(Vector3(22,0.11,z),Vector3(4.8,0.025,0.025),Color("aaa79c"))
 
 func coastal_details() -> void:
-	for i in range(3):
-		var wave := cube(Vector3(46+i*0.45,0.015,-6),Vector3(0.08,0.025,390),Color("b3dce0"))
-		surf.append(wave)
 	var pier_z := 24.0
 	for pier_x in [28,40,52,64]:
 		for side in [-1,1]:
@@ -3070,41 +3074,27 @@ func apply_graphics() -> void:
 		notice.text = "Graphics: "+["Performance","Balanced","High"][graphics_mode]
 
 
+var atlantic := ShaderMaterial.new()
+var water := MeshInstance3D.new()
+
 func build_water() -> void:
-	var water := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(120,400)
-	plane.subdivide_width = 96
-	plane.subdivide_depth = 48
-	water.mesh = plane
-	var shader := Shader.new()
-	shader.code = """
-shader_type spatial;
-render_mode cull_disabled;
-varying vec3 world_pos;
-void vertex() {
-	VERTEX.y += 0.055*sin(VERTEX.x*2.0 + TIME*1.7 + VERTEX.z*0.21);
-	world_pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
-}
-void fragment() {
-	vec2 p = world_pos.xz;
-	float a = sin(p.x*2.1+p.y*0.19-TIME*1.5);
-	float b = sin(p.x*4.7-p.y*0.41+TIME*0.8);
-	float c = sin(p.y*1.2+p.x*0.7+TIME*0.4);
-	float depth = smoothstep(46.0,72.0,p.x);
-	vec3 shallow = vec3(0.035,0.54,0.52);
-	vec3 deep = vec3(0.012,0.18,0.34);
-	float foam = pow(max(0.0,a*0.7+b*0.3),7.0)*(1.0-depth)*0.65;
-	ALBEDO = mix(shallow,deep,depth)+vec3(0.025)*(a+b+c)+foam*vec3(0.65,0.75,0.72);
-	ALBEDO += 0.36*smoothstep(0.65,1.0,a)*(1.0-smoothstep(46.0,52.0,p.x));
-	ROUGHNESS = 0.24;
-	SPECULAR = 0.65;
-	NORMAL_MAP = vec3(0.5+a*0.12,0.5+b*0.12,1.0);
-}
-"""
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
-	water.material_override = mat
+	plane.size=Vector2(70,176)
+	plane.subdivide_width=90
+	plane.subdivide_depth=114
+	water.mesh=plane
+	var noise:=FastNoiseLite.new()
+	noise.seed=3614
+	noise.frequency=.046
+	noise.noise_type=FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.fractal_octaves=4
+	var data:=noise.get_seamless_image(256,256)
+	data.generate_mipmaps()
+	atlantic.shader=preload("res://atlantic.gdshader")
+	atlantic.set_shader_parameter("swell",ImageTexture.create_from_image(data))
+	atlantic.set_shader_parameter("grain",surface_texture("sand"))
+	water.material_override=atlantic
 	world.add_child(water)
-	water.position = Vector3(106,-0.09,-6)
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	water.position=Vector3(75,.009,-6)
+	water.custom_aabb=AABB(Vector3(-36,-2,-340),Vector3(400,5,680))
+	water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
