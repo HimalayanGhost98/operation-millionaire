@@ -666,7 +666,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V9.0-beta-candidate  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V9.0-beta.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -1015,7 +1015,7 @@ func show_portfolio() -> void:
 func build_oceanfront() -> void:
 	cube(Vector3(0,-0.3,-6),Vector3(68,0.5,400),Color("aaa79c"))
 	cube(Vector3(35,-0.1,-6),Vector3(24,0.2,400),Color("e8d2a0"))
-	cube(Vector3(63,-0.2,-6),Vector3(32,0.2,400),Color("438fae"))
+	build_water()
 	cube(Vector3(22,0.02,-6),Vector3(5,0.15,400),Color("c4ad92"))
 	for x in [0,-14]:
 		cube(Vector3(x,0,-6),Vector3(5,0.12,400),Color("424b52"))
@@ -1102,8 +1102,8 @@ func street_details() -> void:
 		cube(Vector3(22,0.11,z),Vector3(4.8,0.025,0.025),Color("aaa79c"))
 
 func coastal_details() -> void:
-	for i in range(12):
-		var wave := cube(Vector3(46+i*0.45,0.015,-6),Vector3(0.13,0.025,390),Color("b3dce0"))
+	for i in range(3):
+		var wave := cube(Vector3(46+i*0.45,0.015,-6),Vector3(0.08,0.025,390),Color("b3dce0"))
 		surf.append(wave)
 	var pier_z := 24.0
 	cube(Vector3(48,1.1,pier_z),Vector3(49,0.35,3.2),Color("9d8264"))
@@ -2140,3 +2140,38 @@ func apply_graphics() -> void:
 	if is_instance_valid(notice):
 		notice.text = "Graphics: "+["Performance","Balanced","High"][graphics_mode]
 
+
+func build_water() -> void:
+	var water := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(34,400)
+	water.mesh = plane
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+varying vec3 world_pos;
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
+}
+void fragment() {
+	vec2 p = world_pos.xz;
+	float a = sin(p.x*2.1+p.y*0.19-TIME*1.5);
+	float b = sin(p.x*4.7-p.y*0.41+TIME*0.8);
+	float c = sin(p.y*1.2+p.x*0.7+TIME*0.4);
+	float depth = smoothstep(46.0,72.0,p.x);
+	vec3 shallow = vec3(0.19,0.56,0.57);
+	vec3 deep = vec3(0.055,0.25,0.38);
+	float foam = pow(max(0.0,a*0.7+b*0.3),7.0)*(1.0-depth)*0.65;
+	ALBEDO = mix(shallow,deep,depth)+vec3(0.025)*(a+b+c)+foam*vec3(0.65,0.75,0.72);
+	ROUGHNESS = 0.24;
+	SPECULAR = 0.65;
+	NORMAL_MAP = vec3(0.5+a*0.12,0.5+b*0.12,1.0);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	water.material_override = mat
+	world.add_child(water)
+	water.position = Vector3(63,-0.09,-6)
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
