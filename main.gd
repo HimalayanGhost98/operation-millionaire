@@ -29,6 +29,8 @@ var venture_staff := [false,false,false]
 var venture_profit := [0,0,0]
 var venture_manual := [0,0,0]
 var venture_rentals := 0
+var graphics_mode := 1
+var economy_reserve := 0
 const VENTURE_LIMIT = [18,8,14]
 const VENTURE_NAMES = ["Coffee shop","Bike rental","Food truck"]
 const VENTURE_COST = [1800,2400,3500]
@@ -129,6 +131,10 @@ func cube(pos: Vector3, size: Vector3, color: Color, parent: Node3D = null) -> M
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
 		mat.roughness = 0.88
+		if color in [Color("668e9f"),Color("395967"),Color("557e91")]:
+			mat.roughness = 0.22
+			mat.metallic = 0.18
+			mat.albedo_color = color.darkened(0.22)
 		var kind := "stone"
 		if color in [Color("424b52"),Color("4b555d")]: kind = "asphalt"
 		elif color == Color("e8d2a0"): kind = "sand"
@@ -162,7 +168,15 @@ func sign_at(pos: Vector3, value: String) -> void:
 func _ready() -> void:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_mode = Environment.BG_SKY
+	var atmosphere := ProceduralSkyMaterial.new()
+	atmosphere.sky_top_color = Color("477fae")
+	atmosphere.sky_horizon_color = Color("d1e4eb")
+	atmosphere.ground_bottom_color = Color("7a858c")
+	atmosphere.ground_horizon_color = Color("d1e4eb")
+	var sky_resource := Sky.new()
+	sky_resource.sky_material = atmosphere
+	env.environment.sky = sky_resource
 	env.environment.background_color = Color("9bd5e8")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color.WHITE
@@ -230,6 +244,7 @@ func _ready() -> void:
 	load_game()
 	decorate_city()
 	make_ui()
+	apply_graphics()
 	refresh()
 func rounded(pos: Vector3, scale_v: Vector3, tint: Color, parent: Node3D) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -357,7 +372,7 @@ func make_ui() -> void:
 	portfolio_dialog.title = "Your business empire"
 	menu = PopupMenu.new()
 	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme", "Market and daily report", "Real Oceanfront map preview", "3D geographic preview"]:
+	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme", "Market and daily report", "Real Oceanfront map preview", "3D geographic preview", "Graphics quality", "Emergency reserve", "Save backup"]:
 		menu.add_item(t)
 	menu.id_pressed.connect(menu_action)
 	car_button = add_button("Buy car $800",toggle_car)
@@ -647,7 +662,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V8.6.2-dev  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V9.0-beta-candidate  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -655,7 +670,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -696,6 +711,8 @@ func load_game() -> void:
 		venture_profit = venture_values(data.get("venture_profit",[]),0)
 		venture_manual = venture_values(data.get("venture_manual",[]),0)
 		venture_rentals = maxi(0,int(data.get("venture_rentals",0)))
+		graphics_mode = clampi(int(data.get("graphics_mode",1)),0,2)
+		economy_reserve = maxi(0,int(data.get("economy_reserve",0)))
 		driving = false
 		player.show()
 		decorate_city()
@@ -782,6 +799,20 @@ func menu_action(id: int) -> void:
 		23:
 			show_geo_3d()
 			return
+		24:
+			graphics_mode = (graphics_mode+1)%3
+			apply_graphics()
+		25:
+			if cash>=100:
+				cash-=100
+				economy_reserve+=100
+				notice.text = "Emergency reserve: $%d" % economy_reserve
+			elif economy_reserve>0:
+				cash+=economy_reserve
+				economy_reserve=0
+		26:
+			export_save()
+			return
 	refresh()
 	save_game()
 func travel(target: int) -> void:
@@ -822,15 +853,16 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if not event.pressed:
 			camera_touches.erase(event.index)
-			map_touches.erase(event.index)
-			map_pinch_start = 0.0
+			if map_touches.has(event.index):
+				map_touches.erase(event.index)
+				map_pinch_start = 0.0
 			if event.index == stick_id:
 				stick_id = -1
 				direction = Vector2.ZERO
 				knob.position = Vector2(48,48)
 			return
 		if menu.visible: return
-		if map_view.get_global_rect().grow(24).has_point(event.position) or (map_touches.size()==1 and event.position.x>690 and event.position.y<220):
+		if map_view.get_global_rect().has_point(event.position) or (map_touches.size()==1 and event.position.x>690 and event.position.y<220):
 			map_touches[event.index] = event.position
 			if map_touches.size()==2:
 				var points := map_touches.values()
@@ -969,7 +1001,7 @@ func claim_mission() -> void:
 func show_portfolio() -> void:
 	var branch_count := branches.count(true) + (1 if owned and not branches[city] else 0) - (1 if not owned and branches[city] else 0)
 	branch_count += local_owned.count(true)
-	var assets := cash + savings - debt + branch_count*1500 + stock*15 + (900+kiosk_stock*8 if kiosk_owned else 0)
+	var assets := cash + savings + economy_reserve - debt + branch_count*1500 + stock*15 + (900+kiosk_stock*8 if kiosk_owned else 0)
 	for i in range(3):
 		if ventures[i]: assets += int(VENTURE_COST[i])+int(venture_stock[i])*int(VENTURE_SUPPLY[i])
 	portfolio_dialog.dialog_text = "Cash: $%d\nSavings: $%d\nDebt: $%d\nEstimated net worth: $%d\nBoutiques: %d\nBoutique sales: %d\nKiosk: %s\nKiosk stock: %d\nKiosk sales: %d\nWork shifts: %d" % [cash,savings,debt,assets,branch_count,total_sales,"Owned" if kiosk_owned else "Not owned",kiosk_stock,kiosk_sales,shifts]
@@ -1003,6 +1035,7 @@ func build_oceanfront() -> void:
 			if x==15: h += 5
 			cube(p+Vector3(0,h/2,0),Vector3(5,h,7),colors[i%4].lerp(Color("ddd5c8"),0.65))
 			cube(p+Vector3(0,h,0),Vector3(5.4,0.3,7.4),Color("59636b"))
+			add_architecture(p,h,i)
 			for floor_i in range(1,int(h/2)):
 				for side in [-1,1]:
 					for bay in [-1,0,1]:
@@ -2064,3 +2097,29 @@ func serve_venture(i: int) -> void:
 		notice.text = ["Coffee served","Bike rented until tomorrow","Meal served"][i]+" +$%d" % revenue
 	refresh()
 	save_game()
+
+func add_architecture(p: Vector3,h: float,idx: int) -> void:
+	var front := -1.0 if p.x>0 else 1.0
+	var trim := Color("d4cec1") if idx%2==0 else Color("777e80")
+	cube(p+Vector3(front*2.53,0.18,0),Vector3(0.16,0.36,7.0),trim)
+	for floor_i in range(1,int(h/2)):
+		var y := float(floor_i)*2.0
+		cube(p+Vector3(front*2.58,y-0.55,0),Vector3(0.2,0.12,6.8),trim)
+		if idx%3==0:
+			cube(p+Vector3(front*2.84,y-0.6,0),Vector3(0.72,0.15,5.8),trim)
+			cube(p+Vector3(front*3.15,y-0.12,0),Vector3(0.08,0.08,5.8),Color("394b55"))
+			for z in [-2.7,0.0,2.7]:
+				cube(p+Vector3(front*3.15,y-0.35,z),Vector3(0.08,0.5,0.08),Color("394b55"))
+	for z in [-3.35,3.35]:
+		cube(p+Vector3(front*2.56,h/2,z),Vector3(0.18,h,0.18),trim)
+	cube(p+Vector3(front*2.57,1.0,0),Vector3(0.12,2.0,1.15),Color("395967"))
+	if idx%3==1:
+		cube(p+Vector3(0,h+0.35,0),Vector3(3.2,0.7,3.8),trim)
+
+func apply_graphics() -> void:
+	sun_light.shadow_enabled = graphics_mode>0
+	sun_light.directional_shadow_max_distance = [18.0,28.0,42.0][graphics_mode]
+	camera.far = [65.0,85.0,110.0][graphics_mode]
+	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_mode==2 else Viewport.MSAA_DISABLED
+	if is_instance_valid(notice):
+		notice.text = "Graphics: "+["Performance","Balanced","High"][graphics_mode]
