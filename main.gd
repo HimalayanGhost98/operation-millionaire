@@ -30,7 +30,7 @@ var venture_profit := [0,0,0]
 var venture_manual := [0,0,0]
 var venture_rentals := 0
 var coastal_sky: ProceduralSkyMaterial
-var graphics_mode := 1
+var graphics_mode := 0 if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") else 1
 var economy_reserve := 0
 const VENTURE_LIMIT = [18,8,14]
 const VENTURE_NAMES = ["Coffee shop","Bike rental","Food truck"]
@@ -244,7 +244,6 @@ func _ready() -> void:
 	camera.position = player.position + Vector3(0,4,7)
 	camera.current = true
 	load_game()
-	apply_graphics()
 	decorate_city()
 	make_ui()
 	apply_graphics()
@@ -387,7 +386,13 @@ func add_button(t: String, cb: Callable) -> Button:
 	panel.add_child(b)
 	b.pressed.connect(cb)
 	return b
+func boutique_door() -> Vector3:
+	return sites[1] + Vector3(4,0,0)
+
 func nearest() -> int:
+	# Include the walking lane in front of the entrance.
+	if player.position.distance_squared_to(boutique_door()) <= 9.0:
+		return 1
 	var best := -1
 	var dist := 5.0
 	var all_sites := sites + extra_sites
@@ -520,7 +525,14 @@ func _process(dt: float) -> void:
 		return
 	var idx := nearest()
 	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
-	if idx == 1 and owned: action.text = "Enter boutique"
+	if idx == 1:
+		action.text = "Enter boutique" if owned else "Buy boutique $1,500"
+	elif idx < 0:
+		var offset := boutique_door() - player.position
+		if offset.length() <= 24.0 and not driving:
+			var local := offset.rotated(Vector3.UP,-yaw)
+			var arrow := ["↑","↗","→","↘","↓","↙","←","↖"][posmod(roundi(atan2(local.x,-local.z)*4.0/PI),8)] as String
+			action.text = "%s Boutique %d m" % [arrow,ceili(offset.length())]
 	action.disabled = idx<0 or driving
 func interact() -> void:
 	if driving:
@@ -715,7 +727,7 @@ func load_game() -> void:
 		venture_profit = venture_values(data.get("venture_profit",[]),0)
 		venture_manual = venture_values(data.get("venture_manual",[]),0)
 		venture_rentals = maxi(0,int(data.get("venture_rentals",0)))
-		graphics_mode = clampi(int(data.get("graphics_mode",1)),0,2)
+		graphics_mode = clampi(int(data.get("graphics_mode",graphics_mode)),0,2)
 		economy_reserve = maxi(0,int(data.get("economy_reserve",0)))
 		driving = false
 		player.show()
@@ -756,7 +768,8 @@ func menu_action(id: int) -> void:
 				world.visible=not interior
 				room.visible=interior
 				for n in walkers+cars: n.visible=not interior
-				player.position=Vector3(0,0,3) if interior else sites[1]+Vector3(0,0,4)
+				player.position=Vector3(0,0,3) if interior else boutique_door()
+				walk_velocity = Vector3.ZERO
 			else: notice.text="Walk to your owned boutique first."
 		6,7,8:
 			travel(id-6)
@@ -1040,11 +1053,7 @@ func build_oceanfront() -> void:
 			cube(p+Vector3(0,h/2,0),Vector3(5,h,7),colors[i%4].lerp(Color("ddd5c8"),0.65))
 			cube(p+Vector3(0,h,0),Vector3(5.4,0.3,7.4),Color("59636b"))
 			add_architecture(p,h,i)
-			for floor_i in range(1,int(h/2)):
-				for side in [-1,1]:
-					for bay in [-1,0,1]:
-						cube(p+Vector3(side*2.53,floor_i*2,bay*1.9),Vector3(0.08,0.85,1.35),Color("668e9f"))
-					cube(p+Vector3(0,floor_i*2,side*3.53),Vector3(3.8,0.85,0.08),Color("668e9f"))
+			add_window_batch(p,int(h/2)-1)
 		if i%2==0 and absf(z+180.0)>8.0:
 			cube(Vector3(20,1.5,z),Vector3(0.15,3,0.15),Color("394b55"))
 			lamps.append(cube(Vector3(20,3,z),Vector3(0.6,0.2,0.6),Color("fff1ba")))
@@ -2114,6 +2123,33 @@ func serve_venture(i: int) -> void:
 	refresh()
 	save_game()
 
+# One draw per building keeps frustum culling local to each lot.
+func add_window_batch(p: Vector3, floors: int) -> void:
+	if floors <= 0: return
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = BoxMesh.new()
+	batch.instance_count = floors*8
+	var index := 0
+	for floor_i in range(1,floors+1):
+		for side in [-1,1]:
+			for bay in [-1,0,1]:
+				var center := Vector3(side*2.53,floor_i*2,bay*1.9)
+				batch.set_instance_transform(index,Transform3D(Basis.from_scale(Vector3(0.08,0.85,1.35)),center))
+				index += 1
+			batch.set_instance_transform(index,Transform3D(Basis.from_scale(Vector3(3.8,0.85,0.08)),Vector3(0,floor_i*2,side*3.53)))
+			index += 1
+	var windows := MultiMeshInstance3D.new()
+	windows.multimesh = batch
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color("668e9f").darkened(0.22)
+	glass.roughness = 0.22
+	glass.metallic = 0.18
+	windows.material_override = glass
+	windows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	windows.position = p
+	world.add_child(windows)
+
 func add_architecture(p: Vector3,h: float,idx: int) -> void:
 	var front := -1.0 if p.x>0 else 1.0
 	var trim := Color("d4cec1") if idx%2==0 else Color("777e80")
@@ -2136,6 +2172,7 @@ func apply_graphics() -> void:
 	sun_light.shadow_enabled = graphics_mode>0
 	sun_light.directional_shadow_max_distance = [18.0,28.0,42.0][graphics_mode]
 	camera.far = [65.0,85.0,110.0][graphics_mode]
+	get_viewport().scaling_3d_scale = 0.75 if graphics_mode == 0 else 1.0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_mode==2 else Viewport.MSAA_DISABLED
 	if is_instance_valid(notice):
 		notice.text = "Graphics: "+["Performance","Balanced","High"][graphics_mode]

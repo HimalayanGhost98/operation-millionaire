@@ -1,0 +1,57 @@
+extends SceneTree
+
+var failures := 0
+
+func check(ok: bool, description: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(description)
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func run() -> void:
+	if OS.get_environment("OM_TEST") != "isolated" or FileAccess.file_exists("user://empire.json"):
+		quit(2)
+		return
+	var legacy := FileAccess.open("user://empire.json", FileAccess.WRITE)
+	legacy.store_string('{"cash":1600,"day":9,"stock":5,"graphics_mode":2}')
+	legacy.close()
+	var game = load("res://Main.tscn").instantiate()
+	root.add_child(game)
+	game.set_process(false)
+	check(game.cash == 1600 and game.day == 9 and game.graphics_mode == 2,"Legacy save")
+	game.player.position = Vector3(-4,0,0)
+	game._process(0.016)
+	check(game.action.text.contains("Boutique") and game.action.disabled,"Approach hint")
+	game.player.position = Vector3(-2,0,12)
+	game.cash = 1499
+	game.interact()
+	check(not game.owned and game.cash == 1499,"Insufficient funds")
+	game.cash = 1600
+	game.interact()
+	check(game.owned and game.cash == 100,"Purchase")
+	game.interact()
+	check(game.interior and game.room.visible and not game.world.visible,"Entry")
+	game.player.position = Vector3(0,0,4.6)
+	game.interact()
+	check(not game.interior and game.nearest() == 1 and not game.blocked_at(Vector2(game.player.position.x,game.player.position.z)),"Exit")
+	game.graphics_mode = 0
+	game.apply_graphics()
+	check(is_equal_approx(root.scaling_3d_scale,0.75) and not game.sun_light.shadow_enabled,"Performance mode")
+	game.save_game()
+	game.cash = 0
+	game.owned = false
+	game.load_game()
+	check(game.owned and game.cash == 100 and game.stock == 5 and game.graphics_mode == 0,"Save round trip")
+	var batches := 0
+	var panes := 0
+	for child in game.world.get_children():
+		if child is MultiMeshInstance3D:
+			batches += 1
+			panes += child.multimesh.instance_count
+	check(batches > 0 and panes >= batches*8,"Window batching")
+	print("Window panes: ",panes," batches: ",batches," failures: ",failures)
+	game.queue_free()
+	await process_frame
+	quit(int(failures > 0))
