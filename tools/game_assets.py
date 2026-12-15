@@ -103,7 +103,10 @@ def animate(data, binary, archive):
         return copied[index]
 
     for clip in src['animations']:
-        if clip['name'] not in ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Driving_Loop', 'Sitting_Idle_Loop', 'Idle_Talking_Loop'):
+        if clip['name'] not in ('Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Driving_Loop', 'Sitting_Idle_Loop', 'Idle_Talking_Loop',
+                                'Crouch_Fwd_Loop', 'Crouch_Idle_Loop', 'Sprint_Loop', 'Jump_Loop',
+                                'Jump_Start', 'Jump_Land', 'Sitting_Enter', 'Sitting_Exit', 'Interact',
+                                'PickUp_Table'):
             continue
         channels, samplers = [], []
         for channel in clip['channels']:
@@ -117,7 +120,7 @@ def animate(data, binary, archive):
             samplers.append(dict(input=transfer(sampler['input']), output=transfer(sampler['output'])))
         assert len(channels) >= 20
         data['animations'].append(dict(name=clip['name'], channels=channels, samplers=samplers))
-    assert len(data['animations']) == 6
+    assert len(data['animations']) == 16
 
 
 city = pack('Downtown City MegaKit', 'city')

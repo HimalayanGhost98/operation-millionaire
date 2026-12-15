@@ -343,16 +343,22 @@ func person(n: Node3D, alternate: bool = false) -> void:
 	animator.play("Idle")
 	n.visibility_changed.connect(func(): animator.active = n.is_visible_in_tree())
 
+func gait_for(n:Node3D):
+	var controller=n.get_node_or_null("Resident/Locomotion")
+	if not controller:
+		controller=preload("res://locomotion.gd").new()
+		controller.setup(n,n==player)
+	return controller
+
+var frame_delta:=.016
 func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
-	var animator := n.get_node("Resident/AnimationPlayer") as AnimationPlayer
-	var clip := "Walk" if moving else "Idle"
-	if moving and speed>2.45: clip="Jog_Fwd"
-	if n==shop_employee and not moving: clip="Idle_Talking"
-	if animator.current_animation != clip:
-		animator.play(clip,0.16)
-		animator.speed_scale = 1.0
-	if moving and speed > 0.0:
-		animator.speed_scale = clampf(speed/(3.2 if clip=="Jog_Fwd" else 1.94),0.25,1.65)
+	var gait=gait_for(n)
+	if n==shop_employee and not moving:
+		gait.special("Idle_Talking")
+	elif n==player:
+		gait.move(speed,frame_delta,motion)
+	else:
+		gait.move(speed if moving else 0.,frame_delta)
 
 var blocks := []
 var distant_materials := {}
@@ -926,6 +932,7 @@ func move_player_step(next: Vector3) -> void:
 
 func _process(dt: float) -> void:
 	if phone.visible: return
+	frame_delta=minf(.2,dt)
 	clock += dt
 	shore.tick(dt)
 	beach.tick(dt)
@@ -986,16 +993,14 @@ func _process(dt: float) -> void:
 			beach.print_step()
 	var speed:=motion.speed
 	if shore.seated:
-		var sitting := player.get_node("Resident/AnimationPlayer") as AnimationPlayer
-		if sitting.current_animation!="Sitting_Idle": sitting.play("Sitting_Idle",.15)
+		gait_for(player).special("Sitting_Idle")
 		player.get_node("Resident").position.y=.08
 	elif shore.riding or (driving and vehicle_id==Vehicle.BIKE):
-		var rider := player.get_node("Resident/AnimationPlayer") as AnimationPlayer
-		if rider.current_animation!="Driving": rider.play("Driving")
+		gait_for(player).special("Driving")
 		player.get_node("Resident").position.y=0.36
 	else:
 		player.get_node("Resident").position.y=0.08+motion.height+motion.ground_offset
-		animate_person(player,speed > 0.12 and not driving,speed)
+		if not driving: animate_person(player,speed > 0.12,speed)
 	if driving:
 		if distance_walked<0.001 and absf(road_speed)>0.8: road_speed=0.0
 		condition = maxf(0.0,condition-distance_walked*0.007)

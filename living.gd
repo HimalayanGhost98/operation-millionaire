@@ -154,6 +154,7 @@ func enter(i):
 	if g.interior or g.driving or i<0: return
 	inside=i
 	g.sound.play(g.sound.OPEN)
+	g.gait_for(g.player).act("Interact",.65)
 	g.interior=true
 	g.world.hide()
 	build_room()
@@ -166,6 +167,7 @@ func enter(i):
 
 func leave():
 	g.sound.play(g.sound.CLOSE)
+	g.gait_for(g.player).act("Interact",.65)
 	hall.queue_free()
 	bounds.clear()
 	g.world.show()
@@ -254,6 +256,7 @@ func buy(item,cost):
 		g.notice.text="Insufficient cash."
 		return
 	g.cash-=cost
+	g.gait_for(g.player).act("PickUp_Table",.85)
 	record(item)
 	if cost>0: g.sound.play(g.sound.receipt)
 	match item:
@@ -542,7 +545,7 @@ func portrait(page):
 	var anim=npc.get_node("Resident/AnimationPlayer")
 	anim.process_mode=Node.PROCESS_MODE_ALWAYS
 	anim.speed_scale=1.
-	anim.play("Idle_Talking",.18)
+	g.gait_for(npc).special("Idle_Talking")
 	var right:=Vector3.UP.cross(front)
 	g.camera.position=npc.position+front*1.7+Vector3.UP*1.59
 	g.camera.fov=43

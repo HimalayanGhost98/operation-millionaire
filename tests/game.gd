@@ -55,11 +55,12 @@ func run() -> void:
 	game.direction = Vector2.UP * 0.5
 	game.walk_velocity = Vector3.ZERO
 	for frame in range(20): game._process(0.025)
-	check(gait.current_animation == "Walk" and absf(gait.speed_scale-0.825)<0.02,"Analog stride speed")
+	var tree=game.gait_for(game.player)
+	check(tree.active and absf(tree.pace-1.6)<.08 and tree.cadence>1,"Analog stride speed")
 	game.player.position = Vector3(-4,0,-6)
 	game.direction = Vector2.LEFT
 	for frame in range(20): game._process(0.05)
-	check(game.player.position.x >= -4.21 and gait.current_animation == "Idle","Stop at wall")
+	check(game.player.position.x >= -4.21 and tree.active and tree.pace<.08,"Stop at wall")
 	game.direction = Vector2.ZERO
 	game.walk_velocity = Vector3.ZERO
 	game.player.position = Vector3(-4,0,0)
@@ -69,15 +70,15 @@ func run() -> void:
 	game._process(0.016)
 	var animator = game.player.get_node("Resident/AnimationPlayer")
 	var skeleton = game.player.get_node("Resident/Armature/Skeleton3D")
-	check(animator.current_animation == "Walk","Walk transition")
-	animator.advance(0.25)
+	check(tree.active and tree.pace>0,"Walk transition")
+	tree.advance(0.25)
 	var thigh = skeleton.find_bone("thigh_l")
 	var pose = skeleton.get_bone_pose_rotation(thigh)
-	animator.advance(0.25)
+	tree.advance(0.25)
 	check(not pose.is_equal_approx(skeleton.get_bone_pose_rotation(thigh)),"Animated skeleton")
 	for frame in range(240): game._process(1.0/60)
 	check(game.nearest() == 1 and not game.guiding,"Guided walk")
-	check(animator.current_animation == "Idle","Idle transition")
+	check(tree.active and tree.pace<.08,"Idle transition")
 	check(game.world.find_child("Building_Small_1",true,false) != null,"Brick building")
 	check(game.world.find_child("Building_Medium_2_001",true,false) != null,"Tower building")
 	game.player.position = Vector3(-2,0,12)
@@ -233,7 +234,7 @@ func run() -> void:
 	game.yaw=0
 	game.direction=Vector2.UP
 	for frame in 30: game._process(0.025)
-	check(gait.current_animation=="Jog_Fwd","Running animation")
+	check(tree.active and absf(tree.pace-3.2)<.08,"Running animation")
 	game.direction=Vector2.ZERO
 	for name in ["Walk","Idle","Jog_Fwd","Driving","Sitting_Idle","Idle_Talking"]:
 		check(gait.has_animation(name),"Imported "+name)
