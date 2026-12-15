@@ -29,6 +29,8 @@ var venture_staff := [false,false,false]
 var venture_profit := [0,0,0]
 var venture_manual := [0,0,0]
 var venture_rentals := 0
+var graphics_quality := 1
+var coastal_sky: ProceduralSkyMaterial
 var graphics_mode := 1
 var economy_reserve := 0
 const VENTURE_LIMIT = [18,8,14]
@@ -242,6 +244,7 @@ func _ready() -> void:
 	camera.position = player.position + Vector3(0,4,7)
 	camera.current = true
 	load_game()
+	apply_graphics()
 	decorate_city()
 	make_ui()
 	apply_graphics()
@@ -400,7 +403,8 @@ func _process(dt: float) -> void:
 		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
 	var night := night_override or fposmod(clock,180.0)>135.0
 	sun_light.light_energy = lerpf(sun_light.light_energy,0.18 if night else 0.40,minf(dt,1.0))
-	sky.background_color = sky.background_color.lerp(Color("263c60") if night else Color("9bd5e8"),minf(dt,1.0))
+	coastal_sky.sky_top_color = coastal_sky.sky_top_color.lerp(Color("14243d") if night else Color("477da8"),minf(dt,1.0))
+	coastal_sky.sky_horizon_color = coastal_sky.sky_horizon_color.lerp(Color("48566b") if night else Color("d3e6eb"),minf(dt,1.0))
 	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.32 if night else 0.40,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
@@ -711,6 +715,7 @@ func load_game() -> void:
 		venture_profit = venture_values(data.get("venture_profit",[]),0)
 		venture_manual = venture_values(data.get("venture_manual",[]),0)
 		venture_rentals = maxi(0,int(data.get("venture_rentals",0)))
+		graphics_quality = clampi(int(data.get("graphics_quality",1)),0,2)
 		graphics_mode = clampi(int(data.get("graphics_mode",1)),0,2)
 		economy_reserve = maxi(0,int(data.get("economy_reserve",0)))
 		driving = false
@@ -799,6 +804,10 @@ func menu_action(id: int) -> void:
 		23:
 			show_geo_3d()
 			return
+		24:
+			graphics_quality = (graphics_quality+1)%3
+			apply_graphics()
+			notice.text = "Graphics: "+["Performance","Balanced","High"][graphics_quality]
 		24:
 			graphics_mode = (graphics_mode+1)%3
 			apply_graphics()
@@ -1248,11 +1257,14 @@ func blocked_at(p: Vector2) -> bool:
 func surface_texture(kind: String) -> Texture2D:
 	if surface_textures.has(kind):
 		return surface_textures[kind]
-	var img := Image.create(128,128,false,Image.FORMAT_RGB8)
+	var img := Image.create(256,256,false,Image.FORMAT_RGB8)
+	var noise := FastNoiseLite.new()
+	noise.seed = 713
+	noise.frequency = 0.075
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 713
-	for y in range(128):
-		for x in range(128):
+	for y in range(256):
+		for x in range(256):
 			var shade := rng.randf_range(0.83,1.0)
 			if kind == "brick":
 				var row := int(y/16.0)
@@ -1271,6 +1283,7 @@ func surface_texture(kind: String) -> Texture2D:
 				if x%64<2 or y%64<2: shade *= 0.72
 			elif kind == "sand":
 				shade = rng.randf_range(0.88,1.0)
+			shade = clampf(shade*(0.91+noise.get_noise_2d(x,y)*0.12),0.0,1.0)
 			img.set_pixel(x,y,Color(shade,shade,shade))
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
@@ -1762,7 +1775,15 @@ func show_geo_3d() -> void:
 	light.rotation_degrees = Vector3(-55,-35,0)
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
+	coastal_sky = ProceduralSkyMaterial.new()
+	coastal_sky.sky_top_color = Color("477da8")
+	coastal_sky.sky_horizon_color = Color("d3e6eb")
+	coastal_sky.ground_bottom_color = Color("6f777b")
+	coastal_sky.ground_horizon_color = Color("c2cbd0")
+	var sky_resource := Sky.new()
+	sky_resource.sky_material = coastal_sky
+	env.environment.sky = sky_resource
+	env.environment.background_mode = Environment.BG_SKY
 	env.environment.background_color = Color("a9d9e8")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color.WHITE
@@ -2123,3 +2144,9 @@ func apply_graphics() -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_mode==2 else Viewport.MSAA_DISABLED
 	if is_instance_valid(notice):
 		notice.text = "Graphics: "+["Performance","Balanced","High"][graphics_mode]
+
+func apply_graphics() -> void:
+	sun_light.shadow_enabled = graphics_quality>0
+	sun_light.directional_shadow_max_distance = 24.0 if graphics_quality==1 else 48.0
+	camera.far = [65.0,85.0,115.0][graphics_quality]
+	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_quality==2 else Viewport.MSAA_DISABLED
