@@ -168,7 +168,8 @@ func sign_at(pos: Vector3, value: String) -> void:
 	l.text = value
 	l.font_size = 32
 	l.pixel_size = 0.009
-	l.visibility_range_end = 19.0
+	l.visibility_range_begin = 5.0
+	l.visibility_range_end = 17.0
 	l.fixed_size = false
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.outline_size = 4
@@ -517,7 +518,7 @@ func make_ui() -> void:
 	key(root,Rect2(657,24,112,48),"Phone",open_menu)
 	key(root,Rect2(679,82,90,44),"View",camera_command.bind(2))
 	key(root,Rect2(678,137,91,44),"Route",show_phone.bind("Route"))
-	action = key(root,Rect2(718,449,211,60),"Interact",interact,true)
+	action = key(root,Rect2(718,449,211,60),"Interact",context_action,true)
 	car_button = key(root,Rect2(766,390,163,48),"Garage",car_key)
 	joystick = Control.new()
 	root.add_child(joystick)
@@ -575,6 +576,9 @@ func show_phone(page: String = "Home") -> void:
 		"Bank":
 			description = "Bank $%d    /    Debt $%d    /    Reserve $%d\nDaily loan interest 0.05%%    /    Credit limit $5,000" % [savings,debt,economy_reserve]
 			items={"Deposit $100":2,"Withdraw $100":3,"Borrow $500":0,"Repay up to $500":1,"Reserve $100":25,"Release reserve":33}
+		"Boutique":
+			description="Asking $1,500    /    Rent $15 per day   /   Cash $%d\nStock costs $%d per 10 items. Your retail price is $%d."%[cash,wholesale_cost(),price]
+			items={"Purchase • $1,500":38,"Check financing":"Bank","Review demand":21,"Find work":100}
 		"Businesses":
 			description = "Sales %d   /   Revenue $%d   /   Costs $%d   /   Rep %d\nBoutique • $1,500 purchase, $15 daily rent, $45 per employee" % [last_sales,last_revenue,last_expenses,reputation]
 			items={"Portfolio":14,"New businesses":32,"Enter or exit shop":5,"Upgrade boutique":19,"Hire staff • $300":11,"Marketing • $50":4,"Interior palette":20,"Market report":21,"Inventory":"Inventory","Route to boutique":101}
@@ -666,6 +670,8 @@ func phone_action(id: Variant) -> void:
 		33: cash+=economy_reserve; economy_reserve=0; refresh(); save_game()
 		34,35,36: camera_command(36-id)
 		37: toggle_car()
+		38:
+			if not owned and not driving and not interior and nearest()==1: interact()
 		_: menu_action(id)
 
 func net_worth() -> int:
@@ -960,7 +966,7 @@ func _process(dt: float) -> void:
 	else:
 		player.visible = not driving or vehicle_id==Vehicle.BIKE
 		camera.fov = lerpf(camera.fov,75.0,minf(dt*10.0,1.0))
-		var desired := player.position + Vector3(0,camera_pitch,6.7 if not driving else 8.0).rotated(Vector3.UP,yaw)*zoom
+		var desired := player.position + Vector3(0,camera_pitch if not driving else 3.15,6.7 if not driving else 5.7).rotated(Vector3.UP,yaw)*zoom
 		if interior:
 			desired = player.position+Vector3(0,4.7,4.2).rotated(Vector3.UP,yaw)
 		else:
@@ -1049,11 +1055,16 @@ func _process(dt: float) -> void:
 	var idx := nearest()
 	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
 	if idx == 1:
-		action.text = "Enter boutique" if owned else "Buy boutique $1,500"
+		action.text = "Enter boutique" if owned else "Inspect boutique"
 	action.disabled = idx<0 or driving
 	if idx < 0 and not driving and player.position.distance_to(boutique_door())<26:
 		action.text = "Stop walking" if guiding else "Walk to boutique"
 		action.disabled = false
+func context_action() -> void:
+	if not owned and not driving and not interior and not guiding and nearest()==1:
+		show_phone("Boutique")
+	else: interact()
+
 func interact() -> void:
 	if guiding:
 		guiding=false
@@ -2200,16 +2211,25 @@ func build_personal_car() -> void:
 	personal_car = vehicles.build(vehicle_id)
 	add_child(personal_car)
 	contact_shadow(personal_car,0.44 if vehicle_id==6 else 1.05,1.68)
-	personal_car.position = Vector3(-1.60,0,0)
+	personal_car.rotation.y=PI
+	for curb in [0.0,-3.0,3.0,-6.0,6.0]:
+		personal_car.position = Vector3(-1.50,0,curb)
+		var free_space := true
+		for traffic_car in cars:
+			if traffic_car.position.distance_to(personal_car.position)<2.7: free_space=false
+		if free_space: break
 	personal_car.visible = car_owned and not interior
 	destinations[10] = personal_car.position
 
 func toggle_car() -> void:
 	if interior: return
 	if driving:
-		for offset in [Vector3(2,0,0),Vector3(-2,0,0),Vector3(0,0,2),Vector3(0,0,-2)]:
+		for offset in [Vector3(-2,0,0),Vector3(2,0,0),Vector3(0,0,2),Vector3(0,0,-2)]:
 			var p: Vector3 = personal_car.position+offset
-			if not blocked_at(Vector2(p.x,p.z)) and p.z>=-198 and p.z<=186:
+			var safe := true
+			for traffic_car in cars:
+				if traffic_car.position.distance_to(p)<1.65: safe=false
+			if safe and not blocked_at(Vector2(p.x,p.z)) and p.z>=-198 and p.z<=186:
 				driving = false
 				engine.stop()
 				road_speed = 0
@@ -2228,12 +2248,13 @@ func toggle_car() -> void:
 		return
 	if player.position.distance_to(personal_car.position)>4.0:
 		destination = 10
-		notice.text = "Follow the map to your vehicle."
+		walk_route(10)
 		return
 	player.position = personal_car.position
 	player.rotation.y = personal_car.rotation.y
 	yaw = player.rotation.y
 	driving = true
+	if destination==10: destination=1
 	guiding = false
 	steering = 0
 	walk_velocity = Vector3.ZERO

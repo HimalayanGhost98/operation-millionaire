@@ -1,5 +1,7 @@
 extends RefCounted
 
+const FINISH := preload("res://auto_finish.gdshader")
+static var finish: ShaderMaterial
 const MODELS := [
 	preload("res://assets/kenney/sedan.glb"),
 	preload("res://assets/kenney/suv.glb"),
@@ -73,6 +75,11 @@ func build(index: int) -> Node3D:
 	stop.name = "Brake"
 	if index!=BIKE:
 		var body := model.get_node("body") as MeshInstance3D
+		if not finish:
+			finish=ShaderMaterial.new()
+			finish.shader=FINISH
+			finish.set_shader_parameter("palette",body.mesh.surface_get_material(0).albedo_texture)
+		body.material_override=finish
 		stop.position.z = -0.91*(body.position.z+body.get_aabb().position.z)
 	else:
 		stop.position = Vector3(0,0.82,0.86)

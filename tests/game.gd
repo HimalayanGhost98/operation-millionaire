@@ -81,11 +81,15 @@ func run() -> void:
 	check(game.world.find_child("Building_Small_1",true,false) != null,"Brick building")
 	check(game.world.find_child("Building_Medium_2_001",true,false) != null,"Tower building")
 	game.player.position = Vector3(-2,0,12)
+	game.context_action()
+	check(game.phone.visible and not game.owned,"Inspect without purchase")
+	game.close_phone()
 	game.cash = 1499
 	game.interact()
 	check(not game.owned and game.cash == 1499,"Insufficient funds")
 	game.cash = 1600
-	game.interact()
+	game.context_action()
+	game.phone_action(38)
 	check(game.owned and game.cash == 100,"Purchase")
 	game.interact()
 	check(game.interior and game.room.visible and not game.world.visible,"Entry")
@@ -154,7 +158,7 @@ func run() -> void:
 	for car in game.cars: car.position.z=90
 	game.direction=Vector2.UP
 	for frame in 30: game._process(0.04)
-	check(game.player.position.z < -2 and game.road_speed>1,"Accelerate")
+	check(game.player.position.z > 2 and game.road_speed>1,"Accelerate")
 	game.camera_command(2)
 	game._process(0.04)
 	check(not game.personal_car.visible and game.camera.position.y>1,"First person drive")
@@ -244,6 +248,16 @@ func run() -> void:
 	check(game.nearest()==0,"Job navigation")
 	game.interact()
 	check(game.shifts>0,"Shift income")
+	for target_index in 10:
+		game.player.position=Vector3(-4,0,0)
+		game.walk_route(target_index)
+		check(game.guiding and not game.route_points.is_empty(),"Reachable route "+game.nav_names[target_index])
+		for tick in 1250:
+			if not game.guiding:break
+			game._process(0.12)
+		var gap = game.player.position.distance_to(game.destinations[target_index])
+		print("Route ",game.nav_names[target_index]," remaining ",snappedf(gap,0.1))
+		check(gap < (3.1 if target_index==1 else 0.8),"Route endpoint")
 	var batches := 0
 	var panes := 0
 	for child in game.world.get_children():
