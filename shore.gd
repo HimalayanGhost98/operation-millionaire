@@ -62,6 +62,7 @@ func prompt():
 	if riding: return "Return bike"
 	if g.city!=0: return ""
 	if seat()!=null: return "Sit • ocean view"
+	if on_pier() and g.player.position.distance_to(angler.position)<1.56: return "Talk • Finn"
 	if on_pier(): return fish_prompt()
 	if absf(g.player.position.x-19.78)<.76 and absf(g.player.position.z-24)>2: return "Ride bike • $6"
 	return ""
@@ -72,6 +73,9 @@ func stop():
 	g.walk_velocity=Vector3.ZERO
 
 func use():
+	if prompt()=="Talk • Finn":
+		g.life.talk(16)
+		return
 	if stage!=READY or (on_pier() and not riding and seat()==null and not seated):
 		fish()
 		return

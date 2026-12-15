@@ -279,21 +279,24 @@ func conversation(name,items):
 	if name in ["Contacts","More contacts"]:
 		if name=="Contacts": items["Next contacts"]="More contacts"
 		for i in range(0,9) if name=="Contacts" else range(9,FIRST.size()):
-			if state.contacts & (1<<i): items[FIRST[i]+" • "+ROLES[i%6]]=talk.bind(i)
+			if state.contacts & (1<<i): items[FIRST[i]+" • "+ROLES[role_of(i)]]=talk.bind(i)
 		return "Meet people on Atlantic Avenue to unlock their contact cards."
 	if speaker<0 or name!=FIRST[speaker]: return ""
-	var role:=5 if speaker==16 else speaker%6
-	items["Local advice"]=advice.bind(role)
-	items["Directions to pier"]=route.bind(5)
-	items["Where to eat?"]=route.bind(16)
+	var role:int=role_of(speaker)
+	items["What’s biting?" if role==5 else "Any tips for me?"]=advice.bind(role)
+	if not g.shore.on_pier(): items["Where’s the pier?"]=route.bind(5)
+	items["Where can I eat?"]=route.bind(16)
 	if speaker==16: items["Tackle and passes"]="Pier"
 	if role==3: items["Discuss pricing"]=negotiate
 	if role==4 and not state.partner: items["Partner advance"]=g.show_phone.bind("Offer")
 	if role==2: items["Take delivery"]=accept_job
-	return ROLES[role]+"   /   "+("Evening!" if hour()>=17 or hour()<6 else "Hey there!")+" "+("Storm today. Keep dry." if g.market_event==2 else "Need a hand around the beach?")
+	return line_for(speaker)
 
 func advice(role):
-	g.notice.text=TIPS[role]
+	if role==5:
+		var species=[5,2,3,4][int((g.day-1)/30.)%4]
+		g.notice.text=g.shore.SPECIES[species]+" this season. Try dawn or dusk for a better chance."
+	else: g.notice.text=TIPS[role]
 
 func negotiate():
 	g.notice.text="Meet three locals first."
@@ -458,3 +461,67 @@ func tournament():
 	g.refresh()
 	record("Pier challenge +$45")
 	g.save_game()
+var talking:Node3D
+var old_camera:Transform3D
+var old_fov:=0.
+var old_actor_yaw:=0.
+var old_visible:=false
+var stored_controls:=[]
+
+func role_of(i):
+	return 5 if i==16 else i%6
+
+func close_portrait():
+	if not is_instance_valid(talking): return
+	g.camera.transform=old_camera
+	g.camera.fov=old_fov
+	g.player.visible=old_visible
+	talking.rotation.y=old_actor_yaw
+	var anim=talking.get_node("Resident/AnimationPlayer")
+	anim.process_mode=Node.PROCESS_MODE_INHERIT
+	anim.play("Idle",.15)
+	for c in stored_controls: c.show()
+	stored_controls.clear()
+	g.phone.color=Color("04111bbb")
+	talking=null
+
+func portrait(page):
+	if speaker<0 or page!=FIRST[speaker]: return false
+	var npc=g.shore.angler if speaker==16 else g.walkers[speaker]
+	if not npc.is_visible_in_tree() or npc.position.distance_to(g.player.position)>2.6: return false
+	talking=npc
+	old_camera=g.camera.transform
+	old_fov=g.camera.fov
+	old_actor_yaw=npc.rotation.y
+	old_visible=g.player.visible
+	for c in g.phone.get_parent().get_children():
+		if c!=g.phone and c.visible:
+			stored_controls.append(c)
+			c.hide()
+	g.phone.color=Color("04111b30")
+	g.player.hide()
+	var front:=Vector3.BACK if speaker==16 else (Vector3.LEFT if npc.position.x>0 else Vector3.RIGHT)
+	npc.rotation.y=atan2(-front.x,-front.z)
+	var anim=npc.get_node("Resident/AnimationPlayer")
+	anim.process_mode=Node.PROCESS_MODE_ALWAYS
+	anim.speed_scale=1.
+	anim.play("Idle_Talking",.18)
+	var right:=Vector3.UP.cross(front)
+	g.camera.position=npc.position+front*1.7+Vector3.UP*1.59
+	g.camera.fov=43
+	g.camera.look_at(npc.position+Vector3.UP*1.33+right*.59)
+	return true
+
+func line_for(i):
+	var greeting:="Morning!" if hour()<12 else ("Evening!" if hour()>=17 else "Hey there.")
+	if g.market_event==2: greeting="Rough weather today."
+	var voices:=[
+		"I came down for a weekend. Now I'm looking for a place to stay near the pier.",
+		"We get a rush as soon as everyone heads in from the beach. Looking for lunch?",
+		"The café is waiting for a parcel. Could you take it over for $65?" if state.paid!=g.day else "Thanks for the delivery. Come see me tomorrow.",
+		"I can take $10 off a wholesale order if three locals can vouch for you." if not state.discount else "You're on my preferred list. Your discount is already in the price.",
+		"I help small shops get through the quiet weeks. Have you bought a boutique yet?",
+		"Cast from either side. When the float dips, hook it, then let the tension drop between pulls."]
+	if i==16 and g.shore.on_pier():
+		greeting="I'm Finn. I've spent half my life on this pier."
+	return greeting+" "+voices[role_of(i)]

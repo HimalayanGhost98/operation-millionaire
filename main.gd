@@ -571,12 +571,14 @@ func car_key() -> void:
 	else: show_phone("Garage")
 
 func close_phone() -> void:
+	life.close_portrait()
 	engine.stream_paused = false
 	phone.hide()
 	get_tree().paused=false
 	if is_instance_valid(screen): screen.queue_free()
 
 func show_phone(page: String = "Home") -> void:
+	life.close_portrait()
 	guiding = false
 	direction = Vector2.ZERO
 	stick_id = -1
@@ -587,11 +589,16 @@ func show_phone(page: String = "Home") -> void:
 	engine.stream_paused = true
 	get_tree().paused=true
 	phone.show()
-	screen = card(phone,Rect2(179,32,602,476),Color("091828"))
+	var chatting:bool=life.portrait(page)
+	screen = card(phone,Rect2(484,32,447,476) if chatting else Rect2(179,32,602,476),Color("091828"))
 	screen.modulate.a = 0.0
 	screen.create_tween().tween_property(screen,"modulate:a",1.0,0.14)
-	caption(screen,Rect2(25,14,390,40),"Millionaire   /   "+page,21,MINT)
-	key(screen,Rect2(457,14,122,42),"Resume" if page=="Home" else "Back",close_phone if page=="Home" else open_menu)
+	if chatting:
+		caption(screen,Rect2(24,14,280,40),page+"   /   "+life.ROLES[life.role_of(life.speaker)],21,MINT)
+		key(screen,Rect2(318,14,108,42),"Bye",close_phone)
+	else:
+		caption(screen,Rect2(25,14,390,40),"Millionaire   /   "+page,21,MINT)
+		key(screen,Rect2(457,14,122,42),"Resume" if page=="Home" else "Back",close_phone if page=="Home" else open_menu)
 	var description := "%s   /   Day %d     •     Cash $%d     •     Net worth $%d" % [city_names[city],day,cash,net_worth()]
 	var items := {}
 	match page:
@@ -655,9 +662,10 @@ func show_phone(page: String = "Home") -> void:
 	var index := 0
 	for label in items:
 		var rect := Rect2(24+280*(index%2),139+63*floori(index/2.0),273,54)
+		if chatting: rect=Rect2(23,177+index*67,400,57)
 		key(screen,rect,label,phone_action.bind(items[label]),index==0)
 		index+=1
-	var info := caption(screen,Rect2(26,62,550,70),description,15,Color("c6dae7"))
+	var info := caption(screen,Rect2(25,60,398,108) if chatting else Rect2(26,62,550,70),description,18 if chatting else 15,Color("c6dae7"))
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func phone_action(id: Variant) -> void:
@@ -970,7 +978,7 @@ func _process(dt: float) -> void:
 	var travel := player.position-previous_position
 	var speed := distance_walked/maxf(dt,0.001)
 	if not driving and speed > 0.12:
-		player.rotation.y = lerp_angle(player.rotation.y,atan2(-travel.x,-travel.z),1.0-exp(-18.0*dt))
+		player.rotation.y = rotate_toward(player.rotation.y,atan2(-travel.x,-travel.z),dt*(10. if speed>2.4 else 8.))
 	if shore.seated:
 		var sitting := player.get_node("Resident/AnimationPlayer") as AnimationPlayer
 		if sitting.current_animation!="Sitting_Idle": sitting.play("Sitting_Idle",.15)
