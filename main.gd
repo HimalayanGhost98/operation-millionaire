@@ -213,6 +213,7 @@ func _ready() -> void:
 	build_venture_sites()
 	street_details()
 	coastal_details()
+	batch_street_detail()
 	room = Node3D.new()
 	add_child(room)
 	cube(Vector3(0,-0.1,0),Vector3(14,0.2,12),Color("e0c8a2"),room)
@@ -232,8 +233,8 @@ func _ready() -> void:
 	for i in range(16):
 		var n := Node3D.new()
 		add_child(n)
-		person(n)
-		var body := n.get_node("Resident/Armature/Skeleton3D/SuperHero_Male") as MeshInstance3D
+		person(n,i%3==1)
+		var body := n.get_node("Resident/Armature/Skeleton3D/"+("Superhero_Female" if i%3==1 else "SuperHero_Male")) as MeshInstance3D
 		var fabric := body.mesh.surface_get_material(0).duplicate() as StandardMaterial3D
 		fabric.albedo_color = [Color("ffd5a4"),Color("ccb5b4"),Color("c6ddff"),Color.WHITE][i%4]
 		body.material_override = fabric
@@ -256,6 +257,7 @@ func _ready() -> void:
 	decorate_city()
 	make_ui()
 	apply_graphics()
+	notice.text = "Choose Route to find work. Earn $1,500 for a boutique." if day==1 else "Welcome back to "+str(city_names[city])
 	refresh()
 func rounded(pos: Vector3, scale_v: Vector3, tint: Color, parent: Node3D) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -284,12 +286,22 @@ const PLANTER := preload("res://assets/quaternius/planter.gltf")
 const COOLER := preload("res://assets/quaternius/cooler.gltf")
 const TOWER := preload("res://assets/quaternius/tower.gltf")
 
-func person(n: Node3D) -> void:
-	var model := RESIDENT.instantiate() as Node3D
+const ASSOCIATE := preload("res://assets/quaternius/associate.gltf")
+const PART := preload("res://assets/quaternius/SimpleParted.gltf")
+const BUNS := preload("res://assets/quaternius/Buns.gltf")
+func person(n: Node3D, alternate: bool = false) -> void:
+	var model := (ASSOCIATE if alternate else RESIDENT).instantiate() as Node3D
 	model.name = "Resident"
 	model.rotation.y = PI
 	model.position.y = 0.08
 	n.add_child(model)
+	var skeleton := model.get_node("Armature/Skeleton3D") as Skeleton3D
+	var attachment := BoneAttachment3D.new()
+	skeleton.add_child(attachment)
+	attachment.bone_name = "Head"
+	var hair := (BUNS if alternate else PART).instantiate() as Node3D
+	attachment.add_child(hair)
+	hair.transform = skeleton.get_bone_global_rest(skeleton.find_bone("Head")).affine_inverse()
 	var animator := model.get_node("AnimationPlayer") as AnimationPlayer
 	animator.play("Idle")
 	n.visibility_changed.connect(func(): animator.active = n.is_visible_in_tree())
@@ -392,14 +404,15 @@ func make_ui() -> void:
 	layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var wallet := card(root,Rect2(28,20,266,82))
+	var wallet := card(root,Rect2(28,20,282,82))
 	hud = caption(wallet,Rect2(15,4,156,41),"",27,MINT)
-	summary = caption(wallet,Rect2(166,9,92,30),"",14,GOLD)
-	status_line = caption(wallet,Rect2(15,42,244,33),"",13,Color("cee0ef"))
+	summary = caption(wallet,Rect2(181,9,92,30),"",14,GOLD)
+	status_line = caption(wallet,Rect2(15,42,258,33),"",13,Color("cee0ef"))
 	goal_label = caption(root,Rect2(29,110,301,30),"",14,GOLD)
 	goal_label.add_theme_stylebox_override("normal",tile(INK,10))
 	balance_delta = caption(root,Rect2(42,145,240,34),"",22)
 	balance_delta.add_theme_constant_override("outline_size",5)
+	caption(root,Rect2(30,313,175,26),"V10.0   /   OCEANFRONT",12,Color.WHITE).add_theme_constant_override("outline_size",4)
 	notice = caption(root,Rect2(236,464,468,48),"",15)
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -573,6 +586,9 @@ func walk_route(index: int) -> void:
 	var target: Vector3 = destinations[index]
 	var start := Vector2i(roundi(player.position.x),roundi(player.position.z))
 	var goal := Vector2i(roundi(target.x),roundi(target.z))
+	if not route_grid.is_in_boundsv(start):
+		notice.text="Return to the boardwalk to start directions."
+		return
 	route_points = route_grid.get_point_path(start,goal)
 	route_step = 0
 	blocked_seconds = 0.0
@@ -691,7 +707,14 @@ func nearest() -> int:
 			best = i
 	return best
 func move_player_step(next: Vector3) -> void:
-	next.x = clampf(next.x,-30,28)
+	if not interior and not driving:
+		if player.position.x>46.0:
+			next.z=clampf(next.z,22.85,25.15)
+		next.x = clampf(next.x,-30,71.5 if absf(next.z-24)<1.16 else 45.8)
+		var on_pier := absf(next.z-24)<1.16 and next.x>20.3
+		player.position.y = clampf((next.x-20.3)*0.39,0,1.20) if on_pier else 0.0
+	else:
+		next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
 	if interior:
 		next.x = clampf(next.x,-6,6)
@@ -712,7 +735,8 @@ func _process(dt: float) -> void:
 	for i in range(surf.size()):
 		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
 	var night := night_override or fposmod(clock,180.0)>135.0
-	sun_light.light_energy = lerpf(sun_light.light_energy,0.085 if night else 0.82,minf(dt,1.0))
+	sun_light.light_energy = lerpf(sun_light.light_energy,0.085 if night else (0.38 if market_event==2 else 0.82),minf(dt,1.0))
+	sky.fog_density = 0.013 if market_event==2 else 0.0023
 	# Avoid rebuilding the sky radiance map every frame in steady daylight.
 	sky_elapsed += dt
 	if sky_elapsed >= 0.12:
@@ -765,7 +789,13 @@ func _process(dt: float) -> void:
 	var speed := distance_walked/maxf(dt,0.001)
 	if not driving and speed > 0.12:
 		player.rotation.y = lerp_angle(player.rotation.y,atan2(-travel.x,-travel.z),1.0-exp(-18.0*dt))
-	animate_person(player,speed > 0.12 and not driving,speed)
+	if driving and vehicle_id==Vehicle.BIKE:
+		var rider := player.get_node("Resident/AnimationPlayer") as AnimationPlayer
+		if rider.current_animation!="Driving": rider.play("Driving")
+		player.get_node("Resident").position.y=0.36
+	else:
+		player.get_node("Resident").position.y=0.08
+		animate_person(player,speed > 0.12 and not driving,speed)
 	if driving:
 		if distance_walked<0.001 and absf(road_speed)>0.8: road_speed=0.0
 		condition = maxf(0.0,condition-distance_walked*0.007)
@@ -784,16 +814,16 @@ func _process(dt: float) -> void:
 	elif first_person:
 		player.hide()
 		head_yaw = lerp_angle(head_yaw,yaw,minf(dt*14.0,1.0))
-		var bob := sin(stride_phase)*0.025*minf(walk_velocity.length()/3.2,1.0)
+		var bob := sin(stride_phase)*0.017*minf(walk_velocity.length()/3.2,1.0)
 		smooth_pitch = lerpf(smooth_pitch,head_pitch,minf(dt*14.0,1.0))
 		camera.position = player.position+Vector3(0,1.62+bob,0)
 		camera.rotation = Vector3(smooth_pitch,head_yaw,head_tilt+sin(stride_phase*0.5)*0.008*minf(walk_velocity.length()/3.2,1.0))
 		head_tilt = lerpf(head_tilt,0.0,minf(dt*8.0,1.0))
 		camera.fov = lerpf(camera.fov,clampf(75.0*zoom,48.0,95.0),minf(dt*10.0,1.0))
 	else:
-		player.visible = not driving
+		player.visible = not driving or vehicle_id==Vehicle.BIKE
 		camera.fov = lerpf(camera.fov,75.0,minf(dt*10.0,1.0))
-		var desired := player.position + Vector3(0,camera_pitch,8).rotated(Vector3.UP,yaw)*zoom
+		var desired := player.position + Vector3(0,camera_pitch,6.7 if not driving else 8.0).rotated(Vector3.UP,yaw)*zoom
 		if interior:
 			desired = player.position+Vector3(0,4.7,4.2).rotated(Vector3.UP,yaw)
 		else:
@@ -1274,7 +1304,7 @@ func _input(event: InputEvent) -> void:
 				map_pinch_zoom = map_zoom
 			get_viewport().set_input_as_handled()
 			return
-		if get_viewport().gui_get_hovered_control() is Button: return
+		if get_viewport().gui_get_hovered_control() is Button or (event.position.x>649 and event.position.y<190) or event.position.x>710: return
 		if stick_id == -1 and joystick.get_global_rect().has_point(event.position):
 			stick_id = event.index
 			move_stick(event.position)
@@ -1499,6 +1529,15 @@ func street_details() -> void:
 			cube(Vector3(21,0.45,z-4),Vector3(1.7,0.16,0.55),Color("987655"))
 			for x in [20.4,21.6]:
 				cube(Vector3(x,0.22,z-4),Vector3(0.12,0.45,0.45),Color("46515a"))
+		if i%8==0:
+			var guest := Node3D.new()
+			world.add_child(guest)
+			guest.position = Vector3(21,0.04,z-4)
+			guest.rotation.y = -PI/2
+			person(guest,true)
+			guest.get_node("Resident/AnimationPlayer").play("Sitting_Idle")
+			guest.get_node("Resident/AnimationPlayer").advance(0.3)
+			guest.get_node("Resident/AnimationPlayer").pause()
 		if i%4==0:
 			var p := Vector3(30,0,z-5)
 			cube(p+Vector3(0,0.8,0),Vector3(0.08,1.6,0.08),Color("e6ded0"))
@@ -1839,7 +1878,7 @@ func build_shop_details() -> void:
 	shop_customer.position = Vector3(0,0,0)
 	shop_employee = Node3D.new()
 	room.add_child(shop_employee)
-	person(shop_employee)
+	person(shop_employee,true)
 	shop_employee.position = Vector3(4,0,4.1)
 	shop_employee.hide()
 	upgrade_display = Node3D.new()
@@ -2438,19 +2477,72 @@ func setup_environment_audio() -> void:
 	add_child(coast_audio)
 	coast_audio.play()
 
+# Keep static draws local to one stretch of road so offscreen blocks can be culled.
+func batch_street_detail() -> void:
+	var groups := {}
+	for child in world.get_children():
+		if not child is MeshInstance3D or not child.mesh is BoxMesh: continue
+		if child.visibility_range_end!=48.0 or child in lamps: continue
+		var group := Vector3i(floori(child.position.x/14),floori(child.position.z/24),child.material_override.get_instance_id() & 0x7fffffff)
+		if not groups.has(group): groups[group]=[]
+		groups[group].append(child)
+	var unit := BoxMesh.new()
+	var count := 0
+	for group in groups.values():
+		if group.size()<3: continue
+		var node := MultiMeshInstance3D.new()
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.mesh = unit
+		batch.instance_count = group.size()
+		node.material_override = group[0].material_override
+		node.position=group[0].position
+		for i in group.size():
+			var part: MeshInstance3D = group[i]
+			batch.set_instance_transform(i,Transform3D(part.basis*Basis.from_scale(part.mesh.size),part.position-node.position))
+			part.free()
+		count+=group.size()-1
+		node.multimesh = batch
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visibility_range_end=48.0
+		world.add_child(node)
+	print("Static mesh instances eliminated: ",count)
+
+var palm_mesh: ArrayMesh
 func build_coastal_palm(p: Vector3) -> void:
-	var trunk := Color("8c7964")
-	for i in range(8):
-		var center := p+Vector3(0.025*i,0.22+i*0.39,0)
-		var segment := rounded(center,Vector3(0.24-i*0.009,0.49,0.24-i*0.009),trunk.darkened(float(i%2)*0.12),world)
-		segment.rotation.z = -0.06
-	var crown := p+Vector3(0.18,3.25,0)
-	for i in range(7):
-		var angle := float(i)*TAU/7.0
-		var outward := Vector3(cos(angle),0,sin(angle))
-		var tip := crown+outward*1.4+Vector3(0,-0.32,0)
-		neptune_limb(crown,crown+outward*0.65+Vector3(0,0.25,0),0.24,Color("54754b"))
-		neptune_limb(crown+outward*0.65+Vector3(0,0.25,0),tip,0.30,Color("41683e"))
+	if not palm_mesh:
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in 12:
+			var angle := i*2.4
+			var outward := Vector3(cos(angle),0,sin(angle))
+			var side := outward.cross(Vector3.UP)
+			var reach := 1.16+0.25*sin(i*4.3)
+			for j in 6:
+				var strip := []
+				for step in [j,j+1]:
+					var f := float(step)/6.0
+					var center := outward*f*reach+Vector3.UP*(3.16+sin(f*PI)*0.43+f*(i*0.08-0.56))
+					var width := 0.18*sin(PI*f)+0.012
+					strip.append_array([center-side*width,center+side*width,center+Vector3.UP*width*0.42])
+				for k in [0,2,3,3,2,5,2,1,5,5,1,4]:
+					surface.set_color(Color("215745").lerp(Color("86b858"),(i%4+j)*0.1))
+					surface.set_normal(Vector3.UP)
+					surface.add_vertex(strip[k])
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo=true
+		mat.vertex_color_is_srgb=true
+		mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+		surface.set_material(mat)
+		surface.index()
+		palm_mesh=surface.commit()
+	var leaves := MeshInstance3D.new()
+	leaves.mesh=palm_mesh
+	leaves.position=p
+	leaves.rotation.y=p.z
+	world.add_child(leaves)
+	var trunk := rounded(p+Vector3.UP*1.56,Vector3(0.24,3.54,0.24),Color("84664c"),world)
+	trunk.rotation.z=0.02
 
 func venture_values(value: Variant, fallback: Variant) -> Array:
 	var result: Array = [fallback,fallback,fallback]
@@ -2630,7 +2722,7 @@ func add_architecture(p: Vector3,h: float,idx: int) -> void:
 
 func apply_graphics() -> void:
 	for mesh in world.get_children():
-		if mesh is MeshInstance3D and mesh.visibility_range_end in [48.0,24.0]:
+		if mesh is GeometryInstance3D and mesh.visibility_range_end in [48.0,24.0]:
 			mesh.visibility_range_end = 24.0 if graphics_mode == 0 else 48.0
 	sun_light.shadow_enabled = graphics_mode>0
 	sun_light.directional_shadow_max_distance = [18.0,28.0,42.0][graphics_mode]
@@ -2644,7 +2736,9 @@ func apply_graphics() -> void:
 func build_water() -> void:
 	var water := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(34,400)
+	plane.size = Vector2(120,400)
+	plane.subdivide_width = 96
+	plane.subdivide_depth = 48
 	water.mesh = plane
 	var shader := Shader.new()
 	shader.code = """
@@ -2675,5 +2769,5 @@ void fragment() {
 	mat.shader = shader
 	water.material_override = mat
 	world.add_child(water)
-	water.position = Vector3(63,-0.09,-6)
+	water.position = Vector3(106,-0.09,-6)
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

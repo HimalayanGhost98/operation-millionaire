@@ -65,7 +65,7 @@ def append(data, binary, blob, accessor):
     return len(data['accessors']) - 1
 
 
-def outfit(data, binary):
+def outfit(data, binary, alternate=False):
     attrs = data['meshes'][2]['primitives'][0]['attributes']
     pos = data['accessors'][attrs['POSITION']]
     start = data['bufferViews'][pos['bufferView']]['byteOffset']
@@ -76,8 +76,8 @@ def outfit(data, binary):
             color = (12, 14, 25)
         elif y < 1.02:
             color = (10, 31, 76)
-        elif y < 1.52 and abs(x) < .72:
-            color = (5, 117, 160)
+        elif y < (1.49 if alternate else 1.52) and abs(x) < .72:
+            color = (155, 38, 62) if alternate else (5, 117, 160)
         elif y > 1.75 or (y > 1.57 and z < -.015):
             color = (9, 6, 6)
         colors.extend((*color, 255))
@@ -127,3 +127,11 @@ actor, raw = load(pack('Universal Base Characters', 'characters'), 'Godot - UE/S
 outfit(actor, raw)
 animate(actor, raw, pack('Universal Animation Library', 'animations'))
 save('resident', actor, raw)
+
+characters = pack('Universal Base Characters', 'characters')
+for style in ('SimpleParted', 'Buns'):
+    save(style, *load(characters, f'Origin at 0/glTF (Godot)/Hair_{style}.gltf'))
+actor, raw = load(characters, 'Godot - UE/Superhero_Female_FullBody.gltf')
+outfit(actor, raw, True)
+animate(actor, raw, pack('Universal Animation Library', 'animations'))
+save('associate', actor, raw)
