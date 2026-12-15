@@ -586,7 +586,7 @@ func show_phone(page: String = "Home") -> void:
 		"Home":
 			items={"Bank":"Bank","Businesses":"Businesses","Inventory":"Inventory","Garage":"Garage","Properties":"Properties","Route":"Route","Missions":"Missions","Settings":"Settings","Save":30,"More":"More"}
 		"More":
-			items={"Explore":"Explore","Contacts":"Contacts","End day":31}
+			items={"Explore":"Explore","Contacts":"Contacts","Pier":"Pier","End day":31}
 		"Bank":
 			description = "Bank $%d    /    Debt $%d    /    Reserve $%d\nDaily loan interest 0.05%%    /    Credit limit $5,000" % [savings,debt,economy_reserve]
 			items={"Deposit $100":2,"Withdraw $100":3,"Borrow $500":0,"Repay up to $500":1,"Reserve $100":25,"Release reserve":33}

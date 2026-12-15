@@ -326,6 +326,32 @@ func run() -> void:
 	game.player.position.z=24
 	game.sound.step(game)
 	check(game.foot_audio.stream.resource_path.contains("wood"),"Deck footsteps")
+	game.player.position=Vector3(28,1.2,24)
+	game.context_action()
+	check(game.phone.visible,"Tackle shop")
+	for k in ["pass_day","rental","bait"]:
+		game.close_phone()
+		game.shore.gear(k,10 if k=="pass_day" else 5)
+	game.close_phone()
+	game.player.position.x=55
+	game.context_action()
+	game.shore.tick(5.1)
+	check(game.shore.stage==game.shore.BITE and game.life.state.bait==4,"Cast and bite")
+	game.shore.tick(4)
+	check(game.shore.stage==0,"Missed hook")
+	game.context_action()
+	game.shore.tick(5.1)
+	for j in 4: game.context_action()
+	check(game.life.state.cooler==1 and game.phone.visible,"Hook and reel")
+	game.close_phone()
+	game.save_game()
+	game.life.state.cooler=0
+	game.load_game()
+	check(game.life.state.cooler==1 and game.life.state.contacts!=0,"Persistent catch and contacts")
+	wallet=game.cash+game.life.state.value
+	game.shore.sell()
+	game.shore.sell()
+	check(game.cash==wallet and game.life.state.cooler==0,"No duplicate sale")
 	game.player.position=game.shore.seats[0]
 	game.context_action()
 	game._process(.1)

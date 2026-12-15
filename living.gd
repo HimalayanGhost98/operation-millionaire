@@ -7,7 +7,7 @@ var doors := []
 var inside := -1
 var hall: Node3D
 var bounds := []
-var state := {"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
+var state := {"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
 var g
 
 func setup(game):
@@ -29,7 +29,7 @@ func restore(data):
 	if data is Dictionary:
 		for k in state:
 			if data.get(k) is float or data.get(k) is int:
-				state[k]=clampi(int(data[k]),0,131071 if k=="contacts" else (10000000 if k=="paid" else 100))
+				state[k]=clampi(int(data[k]),0,131071 if k=="contacts" else (10000000 if k in ["paid","value","rental","pass_day","caught","cooler","bait"] else 100))
 
 func nearby():
 	if g.city!=0: return -1
@@ -145,6 +145,8 @@ func use():
 	return false
 
 func page(name,items):
+	var fish_info=g.shore.shop(name,items)
+	if fish_info!="": return fish_info
 	if name=="Audio":
 		for bus in ["Master","Environment","Effects"]:
 			for delta in [-10,10]: items[bus+"  "+("−" if delta<0 else "+")]=volume.bind(bus,delta)
@@ -238,10 +240,11 @@ func conversation(name,items):
 			if state.contacts & (1<<i): items[FIRST[i]+" • "+ROLES[i%6]]=talk.bind(i)
 		return "Meet people on Atlantic Avenue to unlock their contact cards."
 	if speaker<0 or name!=FIRST[speaker]: return ""
-	var role:=speaker%6
+	var role:=5 if speaker==16 else speaker%6
 	items["Local advice"]=advice.bind(role)
 	items["Directions to pier"]=route.bind(5)
 	items["Where to eat?"]=route.bind(16)
+	if speaker==16: items["Tackle and passes"]="Pier"
 	if role==3: items["Discuss pricing"]=negotiate
 	if role==2: items["Take delivery"]=accept_job
 	return ROLES[role]+"   /   "+("Evening!" if fmod(g.clock,180)>110 else "Hey there!")+" "+("Storm today. Keep dry." if g.market_event==2 else "Need a hand around the beach?")
