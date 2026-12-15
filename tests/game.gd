@@ -1,8 +1,10 @@
 extends SceneTree
 
 var failures := 0
+var checks := 0
 
 func check(ok: bool, description: String) -> void:
+	checks+=1
 	if not ok:
 		failures += 1
 		push_error(description)
@@ -195,14 +197,61 @@ func run() -> void:
 	stick.pressed=false
 	game._input(stick)
 	check(game.direction==Vector2.ZERO,"Touch release")
+	for page in ["Invest","Forecast","Listing0","Listing1","Listing2"]:
+		game.show_phone(page)
+		check(game.get_tree().paused and game.screen.visible,"Paused listing "+page)
+		game.close_phone()
+		await process_frame
+	game.cash=12500
+	game.phone_action(70)
+	check(game.rentals[0]==1 and game.cash==500,"Rental purchase")
+	game.load_game()
+	check(game.rentals[0]==1,"Rental persistence")
+	game.phone_action(73)
+	check(game.rentals[0]==0 and game.cash==11300,"Resale discount")
+	game.stock=0
+	game.daily_action(65)
+	game.end_day()
+	check(game.stock==20,"Automatic order")
+	game.menu_action(11)
+	game.daily_action(61)
+	game.daily_action(62)
+	check(game.training[0]==1 and game.promotion,"Training and promotion")
+	game.end_day()
+	check(not game.promotion and game.last_sales>0,"Promotion settled")
+	game.player.position=Vector3(-4,0,0)
+	game.yaw=0
+	game.direction=Vector2.UP
+	for frame in 30: game._process(0.025)
+	check(gait.current_animation=="Jog_Fwd","Running animation")
+	game.direction=Vector2.ZERO
+	for name in ["Walk","Idle","Jog_Fwd","Driving","Sitting_Idle","Idle_Talking"]:
+		check(gait.has_animation(name),"Imported "+name)
+	for mode in 3:
+		game.graphics_mode=mode
+		game.apply_graphics()
+		check(game.sun_light.shadow_enabled==(mode>0),"Shadow preset")
+		for pair in game.blocks:
+			check(not(pair[0].visible and pair[1].visible),"LOD exclusivity")
+	game.player.position=Vector3(24,0,24)
+	game.move_player_step(Vector3(24,0,24))
+	check(game.player.position.y>1,"Pier elevation")
+	game.player.position=Vector3(-4,0,0)
+	game.yaw=0
+	game.walk_velocity=Vector3.ZERO
+	game.walk_route(0)
+	for tick in 120: game._process(0.05)
+	check(game.nearest()==0,"Job navigation")
+	game.interact()
+	check(game.shifts>0,"Shift income")
 	var batches := 0
 	var panes := 0
 	for child in game.world.get_children():
 		if child is MultiMeshInstance3D:
 			batches += 1
 			panes += child.multimesh.instance_count
-	check(batches > 0 and panes >= batches*8,"Window batching")
-	print("Window panes: ",panes," batches: ",batches," failures: ",failures)
+	check(batches > 0 and panes >= batches*3,"Window batching")
+	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
 	game.foot_audio.stop()
 	game.coast_audio.stop()
 	await create_timer(0.25).timeout

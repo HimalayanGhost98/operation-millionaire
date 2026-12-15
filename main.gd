@@ -67,6 +67,7 @@ var claimed := 0
 var night_override := false
 var lamps: Array[MeshInstance3D] = []
 var status_line: Label
+var location_label: Label
 var day: int = 1
 var stock: int = 0
 var owned: bool = false
@@ -76,6 +77,8 @@ var player: Node3D
 var camera: Camera3D
 var hud: Label
 var notice: Label
+var shown_notice := ""
+var notice_seconds := 0.0
 var action: Button
 var direction := Vector2.ZERO
 var joystick: Control
@@ -229,6 +232,7 @@ func _ready() -> void:
 	add_child(player)
 	player.position = Vector3(-4,0,0)
 	person(player)
+	contact_shadow(player,0.51,0.39)
 	build_personal_car()
 	for i in range(16):
 		var n := Node3D.new()
@@ -238,12 +242,14 @@ func _ready() -> void:
 		var fabric := body.mesh.surface_get_material(0).duplicate() as StandardMaterial3D
 		fabric.albedo_color = [Color("ffd5a4"),Color("ccb5b4"),Color("c6ddff"),Color.WHITE][i%4]
 		body.material_override = fabric
+		contact_shadow(n,0.48,0.35)
 		walkers.append(n)
 		n.rotation.y = PI if i%2==0 else 0.0
 	for i in range(10):
 		var car := vehicles.build(i%6)
 		car.position = Vector3(0.95 if i%2==0 else -0.95,0,i*37.2-192)
 		add_child(car)
+		contact_shadow(car,1.05,1.75)
 		cars.append(car)
 		car.rotation.y = PI if i%2==0 else 0.0
 	camera = Camera3D.new()
@@ -317,6 +323,60 @@ func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
 	if moving and speed > 0.0:
 		animator.speed_scale = clampf(speed/(3.2 if clip=="Jog_Fwd" else 1.94),0.25,1.65)
 
+var blocks := []
+var distant_materials := {}
+var detail_timer := 0.0
+var contact_mesh: PlaneMesh
+
+func contact_shadow(parent: Node3D, width: float, length: float) -> void:
+	if not contact_mesh:
+		var shadow := Image.create(32,32,false,Image.FORMAT_RGBA8)
+		for x in 32:
+			for y in 32:
+				var radius := Vector2(x-15.5,y-15.5).length()/15.5
+				shadow.set_pixel(x,y,Color(0.04,0.07,0.11,0.52*(1.0-smoothstep(0.35,1.0,radius))))
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = ImageTexture.create_from_image(shadow)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		contact_mesh = PlaneMesh.new()
+		contact_mesh.material=mat
+	var shade := MeshInstance3D.new()
+	parent.add_child(shade)
+	shade.mesh = contact_mesh
+	shade.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shade.scale=Vector3(width,1,length)
+	shade.position.y=0.165
+	shade.visibility_range_end=19.0
+	shade.name="Contact"
+
+func facade_material(style: int) -> StandardMaterial3D:
+	if distant_materials.has(style): return distant_materials[style]
+	var wall: Color = [Color("b57054"),Color("ab9786"),Color("ddd1b6")][style]
+	var img := Image.create(128,192,false,Image.FORMAT_RGB8)
+	img.fill(wall)
+	for floor_index in 6:
+		var y := 32*floor_index
+		img.fill_rect(Rect2i(0,y,128,3),wall.darkened(0.24))
+		for col in 4:
+			var x := 32*col+8
+			img.fill_rect(Rect2i(x-2,y+5,20,22),wall.lightened(0.24))
+			img.fill_rect(Rect2i(x,y+7,16,18),Color("344958") if floor_index%3 else Color("567381"))
+			img.fill_rect(Rect2i(x,y+13,16,2),wall.darkened(0.18))
+	img.generate_mipmaps()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture=ImageTexture.create_from_image(img)
+	distant_materials[style]=mat
+	return mat
+
+func update_blocks() -> void:
+	var radius: float = [17.0,30.0,49.0][graphics_mode]
+	for block in blocks:
+		var dist := camera.position.distance_squared_to(block[0].position)
+		var near := dist<radius*radius
+		block[0].visible=near
+		block[1].visible=not near and dist<(camera.far+6)*(camera.far+6)
+
 func downtown_building(p: Vector3, tall: bool) -> void:
 	var building := (HOTEL if p.x == 15 else (TOWER if tall else BRICK)).instantiate() as Node3D
 	var facade := building.get_child(0) as MeshInstance3D
@@ -333,6 +393,16 @@ func downtown_building(p: Vector3, tall: bool) -> void:
 	building.scale.y *= 0.90+0.18*absf(sin(p.z+p.x))
 	building.position = p
 	world.add_child(building)
+	var h := bounds.size.y*building.scale.y
+	var proxy := MeshInstance3D.new()
+	var shell := BoxMesh.new()
+	shell.size=Vector3(5.0,h,7.0)
+	proxy.mesh=shell
+	proxy.material_override=facade_material(2 if p.x==15 else int(tall))
+	proxy.position=p+Vector3.UP*h*0.5
+	proxy.hide()
+	world.add_child(proxy)
+	blocks.append([building,proxy])
 
 const INK := Color("0b1928ec")
 const MINT := Color("64f1c0")
@@ -412,7 +482,8 @@ func make_ui() -> void:
 	goal_label.add_theme_stylebox_override("normal",tile(INK,10))
 	balance_delta = caption(root,Rect2(42,145,240,34),"",22)
 	balance_delta.add_theme_constant_override("outline_size",5)
-	caption(root,Rect2(30,313,175,26),"V10.0   /   OCEANFRONT",12,Color.WHITE).add_theme_constant_override("outline_size",4)
+	location_label = caption(root,Rect2(30,313,175,26),"V10.0   /   "+str(city_names[city]).to_upper(),12,Color.WHITE)
+	location_label.add_theme_constant_override("outline_size",4)
 	notice = caption(root,Rect2(236,464,468,48),"",15)
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -445,6 +516,7 @@ func make_ui() -> void:
 	portfolio_dialog.title = "Portfolio"
 	phone = ColorRect.new()
 	root.add_child(phone)
+	phone.process_mode=Node.PROCESS_MODE_ALWAYS
 	phone.color = Color("04111bbb")
 	phone.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	phone.hide()
@@ -456,6 +528,7 @@ func car_key() -> void:
 func close_phone() -> void:
 	engine.stream_paused = false
 	phone.hide()
+	get_tree().paused=false
 	if is_instance_valid(screen): screen.queue_free()
 
 func show_phone(page: String = "Home") -> void:
@@ -467,6 +540,7 @@ func show_phone(page: String = "Home") -> void:
 	knob.position = Vector2(48,48)
 	if is_instance_valid(screen): screen.queue_free()
 	engine.stream_paused = true
+	get_tree().paused=true
 	phone.show()
 	screen = card(phone,Rect2(179,32,602,476),Color("091828"))
 	screen.modulate.a = 0.0
@@ -488,8 +562,24 @@ func show_phone(page: String = "Home") -> void:
 			description = "Apparel   %d × $%d    /    Beach goods   %d\nCoffee supplies   %d     Bikes   %d     Food supplies   %d" % [stock,price,kiosk_stock,venture_stock[0],venture_stock[1],venture_stock[2]]
 			items={"Buy 10 • $%d"%wholesale_cost():10,"Wholesale route":102,"Price + $5":12,"Price − $5":13,"Manage branches":32,"Order 20 • $%d"%int(wholesale_cost()*1.65):60,"Train team • $200":61,"Dismiss staff":64,"Promote • $65":62}
 			description += "   /   In transit %d"%orders[city]
+			items["Auto-order: "+("On" if auto_order[city] else "Off")]=65
+		"Invest":
+			description = "Rental income varies with tourism. Daily upkeep always applies.\nSell for 90% of cost. Select a listing to inspect it first."
+			for i in 3:
+				items[PROPERTY_NAMES[i]+"    × "+str(rentals[i])] = "Listing"+str(i)
+			items["Weekly projections"]="Forecast"
+		"Forecast":
+			description="7 days at today's demand. Weather and weekends can change results."
+			for i in 3:
+				var estimate := roundi(PROPERTY_RATE[i]*market_demand())-int(PROPERTY_FEES[i])
+				items["%s    $%d / week"%[PROPERTY_NAMES[i],estimate*7]]="Listing"+str(i)
+		"Listing0","Listing1","Listing2":
+			var i := int(page.right(1))
+			description = "%s   /   Owned %d    /    Cash $%d\nBase rent $%d a day    /    Upkeep $%d a day"%[PROPERTY_NAMES[i],rentals[i],cash,PROPERTY_RATE[i],PROPERTY_FEES[i]]
+			items={"Buy   $%d"%PROPERTY_BUY[i]:70+i,"Sell   $%d"%int(PROPERTY_BUY[i]*0.9):73+i,"Other listings":"Invest"}
 		"Properties":
-			items={"Virginia Beach":6,"Kathmandu":7,"Manila":8,"Expand":32,"3D district":23,"Oceanfront map":22,"OpenStreetMap":9,"Find apartment":103}
+			description = "Rental portfolio   /   %d units     •     City travel costs $250"%[rentals[0]+rentals[1]+rentals[2]]
+			items={"Rental listings":"Invest","Virginia Beach":6,"Kathmandu":7,"Manila":8,"Expand":32,"3D district":23,"Oceanfront map":22,"OpenStreetMap":9,"Find apartment":103}
 		"Route":
 			description = "Choose a place to walk there. When driving, follow the mint marker."
 			for i in 10: items[nav_names[i]]=100+i
@@ -526,7 +616,21 @@ func phone_action(id: Variant) -> void:
 	if id>=48 and id<=56:
 		deal(-1 if id==48 else (-2 if id==49 else id-50))
 		return
-	if id>=60 and id<=64:
+	if id>=70 and id<=75:
+		var i: int = (id-70)%3
+		if id<73 and cash>=PROPERTY_BUY[i]:
+			cash-=PROPERTY_BUY[i]
+			rentals[i]+=1
+			notice.text = PROPERTY_NAMES[i]+" acquired. Income posts at closing."
+		elif id>=73 and rentals[i]>0:
+			cash+=int(PROPERTY_BUY[i]*0.9)
+			rentals[i]-=1
+			notice.text="Property sold."
+		else: notice.text="Insufficient funds or no property available."
+		refresh()
+		save_game()
+		return
+	if id>=60 and id<=65:
 		daily_action(id)
 		return
 	if id>=100:
@@ -547,6 +651,7 @@ func phone_action(id: Variant) -> void:
 func net_worth() -> int:
 	var value := cash+savings+economy_reserve-debt+stock*15+(1500 if owned else 0)
 	for i in 3:
+		value += int(rentals[i])*int(PROPERTY_BUY[i])+int(orders[i])*15
 		if i!=city and branches[i]: value+=1500+int(inventory[i])*15
 		if ventures[i]: value+=int(VENTURE_COST[i])+int(venture_stock[i])*int(VENTURE_SUPPLY[i])
 	for i in 2:
@@ -560,6 +665,13 @@ var blocked_seconds := 0.0
 var orders := [0,0,0]
 var counter_sales := 0
 var daily_paid := false
+var rentals := [0,0,0]
+var auto_order := [false,false,false]
+var seen_goal := false
+const PROPERTY_NAMES := ["Studio","Beach house","Inn"]
+const PROPERTY_BUY := [12000,45000,175000]
+const PROPERTY_RATE := [135,480,2100]
+const PROPERTY_FEES := [40,155,680]
 var promotion := false
 var campaign_city := 0
 var market_event := 0
@@ -644,6 +756,12 @@ func daily_action(id: int) -> void:
 			cash+=75
 			daily_paid=true
 			notice.text="Daily service bonus earned."
+		65:
+			if not owned:
+				notice.text = "Buy a boutique to enable automatic orders."
+				return
+			auto_order[city]=not auto_order[city]
+			notice.text="Order 20 at closing below 10 stock if affordable." if auto_order[city] else "Auto-order disabled."
 		64:
 			if staff:
 				staff=false
@@ -732,6 +850,11 @@ func move_player_step(next: Vector3) -> void:
 func _process(dt: float) -> void:
 	if phone.visible: return
 	clock += dt
+	if notice.text!=shown_notice:
+		shown_notice=notice.text
+		notice_seconds=5.5
+	notice_seconds=maxf(0.0,notice_seconds-dt)
+	notice.modulate.a=minf(1.0,notice_seconds*2.0)
 	for i in range(surf.size()):
 		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
 	var night := night_override or fposmod(clock,180.0)>135.0
@@ -775,6 +898,7 @@ func _process(dt: float) -> void:
 		move_player_step(player.position+displacement)
 		remaining -= step
 	var distance_walked := previous_position.distance_to(player.position)
+	player.get_node("Contact").position.y = 0.035 if interior else 0.165
 	if guiding: blocked_seconds = blocked_seconds+dt if distance_walked<0.001 else 0.0
 	stride_phase += distance_walked*9.0
 	if is_instance_valid(coast_audio):
@@ -835,6 +959,10 @@ func _process(dt: float) -> void:
 					break
 		camera.position = camera.position.lerp(desired,1.0-exp(-14.0*dt))
 		camera.look_at(player.position + Vector3(0,0.8,0))
+	detail_timer -= dt
+	if detail_timer<=0 and not interior:
+		update_blocks()
+		detail_timer=0.14
 	map_elapsed += dt
 	if map_elapsed >= 0.18:
 		map_elapsed = 0.0
@@ -1055,6 +1183,17 @@ func end_day(show_message: bool = true) -> void:
 	venture_manual = [0,0,0]
 	venture_rentals = 0
 	for i in 3:
+		var rent := roundi(PROPERTY_RATE[i]*demand)*int(rentals[i])
+		var fees := int(PROPERTY_FEES[i])*int(rentals[i])
+		cash+=rent-fees
+		last_revenue+=rent
+		last_expenses+=fees
+		var remaining_stock := stock if city==i else int(inventory[i])
+		var restock_cost := int(wholesale_cost(i)*1.65)
+		if auto_order[i] and (owned if i==city else branches[i]) and remaining_stock<10 and not orders[i] and cash>=restock_cost:
+			orders[i]=20
+			cash-=restock_cost
+			last_expenses+=restock_cost
 		if i==city: stock+=int(orders[i])
 		else: inventory[i]+=int(orders[i])
 		orders[i]=0
@@ -1072,6 +1211,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
+	location_label.text = "V10.0   /   "+str(city_names[city]).to_upper()
 	hud.text = "$%d" % cash
 	summary.text = "DAY  %d" % day
 	status_line.text = "Bank $%d    Debt $%d    Stock %d" % [savings,debt,stock]
@@ -1088,7 +1228,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -1139,6 +1279,9 @@ func load_game() -> void:
 		venture_manual = venture_values(data.get("venture_manual",[]),0)
 		venture_rentals = maxi(0,int(data.get("venture_rentals",0)))
 		graphics_mode = clampi(int(data.get("graphics_mode",graphics_mode)),0,2)
+		auto_order=venture_values(data.get("auto_order",[]),false)
+		rentals=venture_values(data.get("rentals",[]),0)
+		seen_goal=bool(data.get("seen_goal",false))
 		training=venture_values(data.get("training",[]),0)
 		orders=venture_values(data.get("orders",[]),0)
 		market_event=clampi(int(data.get("market_event",0)),0,3)
@@ -1433,8 +1576,14 @@ func mission_done() -> bool:
 		4: return kiosk_sales >= 25
 	return false
 func update_mission() -> void:
+	if net_worth()>=1000000:
+		goal_label.text = "   MILLIONAIRE    $1M net worth reached"
+		if not seen_goal:
+			seen_goal=true
+			notice.text="Millionaire milestone! Continue to grow your portfolio."
+		return
 	if claimed >= 5:
-		goal_label.text = "All starter missions completed"
+		goal_label.text = "   GOAL    "+("Buy a rental property" if rentals==[0,0,0] else "Build $1M net worth")
 		return
 	var goals := ["Complete 3 work shifts","Own a boutique","Sell 20 boutique items","Buy a beach kiosk","Sell 25 kiosk items"]
 	goal_label.text = "   GOAL    " + ("Reward ready - claim in menu" if mission_done() else goals[claimed])
@@ -2008,6 +2157,7 @@ func build_personal_car() -> void:
 	if is_instance_valid(personal_car): personal_car.queue_free()
 	personal_car = vehicles.build(vehicle_id)
 	add_child(personal_car)
+	contact_shadow(personal_car,0.44 if vehicle_id==6 else 1.05,1.68)
 	personal_car.visible = car_owned and not interior
 	destinations[10] = personal_car.position
 
@@ -2054,8 +2204,8 @@ func market_demand() -> float:
 	var weekend := 1.2 if day%7 in [6,0] else 1.0
 	return float(seasonal[season])*weekend*float([1.0,1.25,0.8,1.15][market_event])
 
-func wholesale_cost() -> int:
-	return int(round(float([150,90,120][city])*(1.0+0.12*sin(float(day)*0.19))))
+func wholesale_cost(branch: int = -1) -> int:
+	return int(round(float([150,90,120][city if branch<0 else branch])*(1.0+0.12*sin(float(day)*0.19))))
 
 func market_report() -> void:
 	var dialog := AcceptDialog.new()
@@ -2726,7 +2876,8 @@ func apply_graphics() -> void:
 			mesh.visibility_range_end = 24.0 if graphics_mode == 0 else 48.0
 	sun_light.shadow_enabled = graphics_mode>0
 	sun_light.directional_shadow_max_distance = [18.0,28.0,42.0][graphics_mode]
-	camera.far = [50.0,85.0,110.0][graphics_mode]
+	camera.far = [48.0,78.0,110.0][graphics_mode]
+	update_blocks()
 	get_viewport().scaling_3d_scale = 0.75 if graphics_mode == 0 else 1.0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_mode==2 else Viewport.MSAA_DISABLED
 	if is_instance_valid(notice):
