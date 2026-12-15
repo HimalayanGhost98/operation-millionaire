@@ -53,15 +53,15 @@ func tick(dt):
 
 func seat():
 	for p in seats:
-		if p.distance_squared_to(g.player.position)<2.5: return p
+		if p.distance_squared_to(g.player.position)<(.38 if p.x>46 else 2.5): return p
 	return null
 
 func prompt():
 	if seated: return "Stand up"
 	if riding: return "Return bike"
-	if on_pier(): return fish_prompt()
 	if g.city!=0: return ""
 	if seat()!=null: return "Sit • ocean view"
+	if on_pier(): return fish_prompt()
 	if absf(g.player.position.x-19.78)<.76 and absf(g.player.position.z-24)>2: return "Ride bike • $6"
 	return ""
 
@@ -71,7 +71,7 @@ func stop():
 	g.walk_velocity=Vector3.ZERO
 
 func use():
-	if on_pier() and not riding:
+	if on_pier() and not riding and seat()==null and not seated:
 		fish()
 		return
 	if riding: stop()
@@ -101,21 +101,17 @@ var angler: Node3D
 const SPECIES=["Spot","Croaker","Flounder","Bluefish","Red drum","Striped bass"]
 
 func pier_build():
-	for i in 98:
-		g.cube(Vector3(24+i*.48,1.28,24),Vector3(.025,.015,3.1),Color("785441"))
-	g.cube(Vector3(28,1.87,22.7),Vector3(2.6,1.2,.5),Color("276361"))
-	g.cube(Vector3(28,3.64,22.75),Vector3(3,.18,1.3),Color("df8251"))
-	g.sign_at(Vector3(28,3.12,22.95),"TACKLE   /   DAY PASSES")
+	g.pier.build(g)
 	angler=Node3D.new()
 	g.world.add_child(angler)
-	angler.position=Vector3(50,1.2,22.99)
+	angler.position=Vector3(50,g.pier.level(50),22.99)
 	g.person(angler)
 	rod=g.cube(Vector3(.35,1.4,-1),Vector3(.038,.038,2.2),Color("ffaa42"),g.player)
 	rod.rotation.x=.45
 	rod.hide()
 
 func on_pier():
-	return g.city==0 and not g.interior and not g.driving and g.player.position.x>=24 and absf(g.player.position.z-24)<1.2
+	return g.city==0 and not g.interior and not g.driving and g.player.position.x>=24 and g.player.position.y>1. and absf(g.player.position.z-24)<g.pier.width(g.player.position.x)
 
 func fishing_tick(dt):
 	angler.visible=not g.interior and angler.position.distance_squared_to(g.player.position)<1000

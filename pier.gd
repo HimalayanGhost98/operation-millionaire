@@ -158,5 +158,96 @@ func shops(side:int):
 		box(Vector3(30.84,1.7,center-3.5+1.4*i),Vector3(.13,1.1,.13),WHITE)
 	box(Vector3(36,3.48,edge),Vector3(3.7,.45,.12),Color("165675"))
 	label(Vector3(36,3.48,edge-side*.08),"BAIT  &  TACKLE" if side<0 else "OCEAN GRILL",3.26,0 if side<0 else PI)
+func level(x:float)->float:
+	if x<22.35: return 0.
+	if x<24: return (x-22.35)*1.2/1.65
+	return 1.2+clampf((x-43)*.14,0.,1.12)
+
+func width(x:float)->float:
+	if x<43: return 2.56
+	if x>103: return 3.1
+	return 1.76
+
 func deck():
-	pass
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=1405
+	for i in range(7):
+		box(Vector3(22.47+.236*i,.086+i*.1714,24),Vector3(.24,.172,4.98),Color("988472"),0.,true)
+	for i in 420:
+		var x:=24.1+i*.2
+		var w:=width(x)
+		var angle:float=.139 if x>43 and x<51 else 0.
+		var color:=Color("b39d86").lerp(Color("897867"),rng.randf())
+		box(Vector3(x,level(x)-.046,24),Vector3(.198,.095,w*2),color,angle,true)
+	for i in 42:
+		var x:=24.+i*2
+		var w:=width(x+.4)
+		var h:=level(x)
+		var slope:=atan((level(x+2)-h)*.5)
+		var y:=(h+level(x+2))*.5
+		var length:=2./cos(slope)
+		var trim:=WHITE if x<44 else Color("67584a")
+		box(Vector3(x+1,y-.2,24),Vector3(length,.22,w*1.96),TIMBER,slope)
+		for s in [-1,1]:
+			var z:float=24+s*(w-.09)
+			box(Vector3(x+1,y-.25,z),Vector3(length,.4,.16),TIMBER,slope)
+			if x<30 or x>=44:
+				if not (x==24 and s<0):
+					box(Vector3(x,h+.49,z),Vector3(.14,1.14,.15),trim)
+					for rail in [.32,.67,1.]:
+						box(Vector3(x+1,y+rail,z),Vector3(length,.118,.105 if rail<1 else .21),trim,slope)
+			if i%2==0:
+				box(Vector3(x,h*.5-.46,z),Vector3(.26,h+.86,.27),TIMBER)
+				box(Vector3(x+.45,h*.5-.39,z),Vector3(.135,h+1.01,.155),Color("423b36"),.31)
+				box(Vector3(x,h-.41,24),Vector3(.29,.25,w*2),Color("564537"))
+			if x==44 or x==104:
+				box(Vector3(x,h+.5,24+s*(w+.27 if x==44 else 2.35)),Vector3(.12,1.,.82 if x==44 else 1.4),trim)
+		if i%5==2 and x>43:
+			box(Vector3(x,h+1.84,25.6),Vector3(.085,3.8,.085),STEEL)
+			box(Vector3(x,h+3.72,25.26),Vector3(.08,.08,.77),STEEL)
+			box(Vector3(x,h+3.57,24.93),Vector3(.33,.16,.36),STEEL)
+			g.lamps.append(g.cube(Vector3(x,h+3.46,24.93),Vector3(.28,.09,.32),Color("fff1ba")))
+		if i%6==3 and x>=54:
+			var p:=Vector3(x,h,25.24)
+			box(p+Vector3.UP*.45,Vector3(1.45,.08,.38),Color("957761"))
+			for offset in [-.53,.53]:
+				box(p+Vector3(offset,.2,0),Vector3(.08,.4,.32),STEEL)
+			g.shore.seats.append(p)
+			box(p+Vector3(0,.94,-2.71),Vector3(.95,.07,.41),Color("b6a993"))
+			for offset in [-.29,.29]:
+				box(p+Vector3(offset,.48,-2.71),Vector3(.06,.92,.06),STEEL)
+	for y in [.32,.67,1.0]:
+		box(Vector3(107.88,2.32+y,24),Vector3(.14,.13,6.2),TIMBER)
+	for z in [21,23,25,27]:
+		box(Vector3(107.88,1.29,z),Vector3(.2,4.26,.21),TIMBER)
+	for s in [-1,1]:
+		if s>0:
+			for y in [.38,.72,1.0]:
+				box(Vector3(23.2,y+.6,26.42),Vector3(2.12,.105,.1),WHITE,.63)
+		g.obstacles.append(Rect2(30.6,14.2 if s<0 else 26.37,12.85,7.45))
+
+func move(p:Vector3,n:Vector3)->Vector3:
+	# Keep the deck and dry sand as separate traversable areas joined by stairs.
+	n.x=clampf(n.x,-30.,END-.42)
+	var pier:bool=p.x>=24.35 and absf(p.z-24)<3.12 and (p.y>1.0 or p.x>46.)
+	if pier:
+		var limit:=minf(width(n.x+.02),width(n.x-.02))-.32
+		if n.x>=43 and n.x<=44.3: limit=1.4
+		if n.x>=102.8 and n.x<=104.25: limit=1.4
+		n.z=clampf(n.z,24-limit,24+limit)
+		if n.x>28 and n.x<30.1: n.z=maxf(n.z,23.62)
+		if n.x>=104 and p.x>=104 and absf(p.z-24)>1.44 and n.x<104.26:
+			n.z=clampf(n.z,22.56,25.44)
+	elif n.x>24.36:
+		if absf(n.z-24)<2.83:
+			if p.x<=24.36 and absf(p.z-24)<2.23:
+				n.z=clampf(n.z,21.8,26.2)
+			elif absf(p.z-24)>=2.83:
+				n.z=24+signf(p.z-24)*2.83
+			else: n.x=24.35
+		if absf(n.z-24)>2.25: n.x=minf(n.x,45.75)
+	if n.x>=22.58 and n.x<=24.35 and n.z>=18.88 and n.z<=21.78:
+		n.y=clampf((n.z-18.9)*.44,0.,1.2)
+	elif absf(n.z-24)<2.5 or (pier and n.x>103): n.y=level(n.x)
+	else: n.y=0
+	return n

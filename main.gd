@@ -177,6 +177,7 @@ func sign_at(pos: Vector3, value: String) -> void:
 	l.outline_size = 4
 	world.add_child(l)
 	l.position = pos
+var pier:=preload("res://pier.gd").new()
 var shore := preload("res://shore.gd").new()
 var life := preload("res://living.gd").new()
 
@@ -871,11 +872,8 @@ func nearest() -> int:
 	return best
 func move_player_step(next: Vector3) -> void:
 	if not interior and not driving:
-		if player.position.x>46.0:
-			next.z=clampf(next.z,22.85,25.15)
-		next.x = clampf(next.x,-30,71.5 if absf(next.z-24)<1.16 else 45.8)
-		var on_pier := absf(next.z-24)<1.16 and next.x>20.3
-		player.position.y = clampf((next.x-20.3)*0.39,0,1.20) if on_pier else 0.0
+		next=pier.move(player.position,next)
+		player.position.y=next.y
 	else:
 		next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
@@ -1010,6 +1008,9 @@ func _process(dt: float) -> void:
 		player.visible = not driving or vehicle_id==Vehicle.BIKE
 		camera.fov = lerpf(camera.fov,75.0,minf(dt*10.0,1.0))
 		var desired := player.position + Vector3(0,camera_pitch if not driving else 3.15,6.7 if not driving else 5.7).rotated(Vector3.UP,yaw)*zoom
+		if shore.on_pier() and not driving:
+			var tilt:=smoothstep(4.8,12.,camera_pitch)
+			desired=player.position+Vector3(0,lerpf(3.5,7.,tilt),lerpf(4.6,.22,tilt)).rotated(Vector3.UP,yaw)*zoom
 		if interior:
 			desired = player.position+Vector3(0,4.7,4.2).rotated(Vector3.UP,yaw)
 		else:
@@ -1021,6 +1022,7 @@ func _process(dt: float) -> void:
 					break
 		camera.position = camera.position.lerp(desired,1.0-exp(-14.0*dt))
 		camera.look_at(player.position + Vector3(0,0.8,0))
+	pier.overhead.visible=not (player.position.x>26 and player.position.x<32 and camera.position.x<26 and absf(camera.position.z-24)<3.2)
 	detail_timer -= dt
 	if detail_timer<=0 and not interior:
 		update_blocks()
@@ -1624,7 +1626,7 @@ func _input(event: InputEvent) -> void:
 			else:
 				yaw -= event.relative.x*0.008
 				if first_person:
-					head_pitch = clampf(head_pitch-event.relative.y*0.006,-1.1,1.1)
+					head_pitch = clampf(head_pitch-event.relative.y*0.008,-1.553,1.1)
 					head_tilt = clampf(-event.relative.x*0.001,-0.025,0.025)
 				else:
 					camera_pitch = clampf(camera_pitch+event.relative.y*0.035,2.0,12.0)
@@ -1701,6 +1703,7 @@ func draw_map() -> void:
 		for door in life.doors:
 			var pos:=map_point(door)
 			if pos.distance_to(center)<62: map_view.draw_rect(Rect2(pos-Vector2(3,3),Vector2(6,6)),MINT)
+	map_line(map_point(Vector3(22,0,24)),map_point(Vector3(pier.END,0,24)),Color("b9a188"),3)
 	var target := map_point(destinations[destination])
 	if guiding:
 		var last := center
@@ -1863,21 +1866,6 @@ func street_details() -> void:
 		cube(Vector3(22,0.11,z),Vector3(4.8,0.025,0.025),Color("aaa79c"))
 
 func coastal_details() -> void:
-	var pier_z := 24.0
-	for pier_x in [28,40,52,64]:
-		for side in [-1,1]:
-			cube(Vector3(pier_x,2.48,pier_z+side*1.42),Vector3(0.12,2.48,0.12),Color("354948"))
-			lamps.append(cube(Vector3(pier_x,3.8,pier_z+side*1.42),Vector3(0.34,0.32,0.34),Color("fff1ba")))
-	for step in 8:
-		cube(Vector3(20.55+step*0.39,0.08+0.15*step,pier_z),Vector3(0.4,0.16,3.2),Color("9d8264"))
-	cube(Vector3(48,1.1,pier_z),Vector3(49,0.35,3.2),Color("9d8264"))
-	for i in range(9):
-		var x := 26.0+i*5.5
-		for side in [-1,1]:
-			cube(Vector3(x,0.35,pier_z+side*1.35),Vector3(0.28,2.1,0.28),Color("78634f"))
-	for side in [-1,1]:
-		cube(Vector3(48,2.0,pier_z+side*1.45),Vector3(49,0.12,0.14),Color("a58d72"))
-	sign_at(Vector3(25,3,pier_z),"Fishing Pier - 14th Street")
 	for i in range(32):
 		var z := float(15-i)*12.0
 		cube(Vector3(18,0.075,z-6),Vector3(1.7,0.04,11.7),Color("777d80"))
