@@ -1004,15 +1004,13 @@ func _process(dt: float) -> void:
 		player.get_node("Resident").position.y=0.08+motion.height+motion.ground_offset
 		if not driving: animate_person(player,speed > 0.12,speed)
 	if driving:
-		if distance_walked<0.001 and absf(road_speed)>0.8: road_speed=0.0
+		drive.display(self,travel,frame_delta,night)
 		condition = maxf(0.0,condition-distance_walked*0.007)
 		Vehicle.roll(personal_car,travel.dot(-player.basis.z),steering,braking)
 		personal_car.position = player.position
 		personal_car.rotation.y = player.rotation.y
 	personal_car.visible = car_owned and not interior
 	speedometer.visible = driving
-	if driving:
-		speedometer.text = "%s   %d mph   /   %d%%" % ["R" if road_speed<0 else "D",roundi(absf(road_speed)*2.237),int(condition)]
 	car_button.text = "Exit" if interior else ("Park & exit" if driving else ("Enter vehicle" if car_owned and personal_car.position.distance_to(player.position)<=4 else ("Locate vehicle" if car_owned else "Garage")))
 	strain.visible=shore.stage==shore.REEL
 	if strain.visible:
@@ -2262,10 +2260,12 @@ func travel_blocked(p: Vector2) -> bool:
 			return true
 	for car in cars:
 		var delta := p-Vector2(car.position.x,car.position.z)
-		if absf(delta.x)<1.27 and absf(delta.y)<2.23: return true
+		if absf(delta.x)<1.55 and absf(delta.y)<3.39:
+			var current:=Vector2(player.position.x-car.position.x,player.position.z-car.position.z)
+			if delta.length_squared()<=current.length_squared(): return true
 	if p.x < -16.0 or p.x > 2.0: return true
 	var on_avenue := absf(p.x)<1.8 or absf(p.x+14.0)<1.8
-	var on_cross := absf(p.y-roundf(p.y/12.0)*12.0)<0.95
+	var on_cross := absf(p.y-roundf(p.y/12.0)*12.0)<1.16
 	if not on_avenue and not on_cross: return true
 	for offset in [Vector2.ZERO,Vector2(0.65,0),Vector2(-0.65,0),Vector2(0,0.65),Vector2(0,-0.65)]:
 		if blocked_at(p+offset): return true
@@ -2314,21 +2314,7 @@ func deal(index: int) -> void:
 	refresh()
 	save_game()
 
-func drive_input(v: Vector2,dt: float) -> Vector3:
-	var throttle := clampf(-v.y,-1.,1.)
-	var limit := float(Vehicle.MAX_SPEED[vehicle_id])*(0.6+0.004*condition)
-	braking = throttle*road_speed < -0.1
-	var desired := throttle*(limit if throttle>0 else 4.5)
-	if braking: desired=0.
-	var accel := 15.0 if braking else (4.5 if absf(throttle)<0.05 else 7.0)
-	road_speed = move_toward(road_speed,desired,accel*dt)
-	var turn:=lerpf(.59,.32,smoothstep(4.,15.,absf(road_speed)))
-	steering = lerpf(steering,-clampf(v.x,-1.,1.)*turn,1.0-exp(-9.0*dt))
-	player.rotation.y += steering*clampf(road_speed,-4.0,4.0)*dt
-
-	engine.pitch_scale = lerpf(engine.pitch_scale,.78+minf(1.43,absf(road_speed)*.115),1.-exp(-6.*dt))
-	engine.volume_db = -24+absf(throttle)*5
-	return -player.basis.z*road_speed
+var drive:=preload("res://driveline.gd").new()
 
 func build_personal_car() -> void:
 	if is_instance_valid(personal_car): personal_car.queue_free()
@@ -2355,6 +2341,10 @@ func toggle_car() -> void:
 				if traffic_car.position.distance_to(p)<1.65: safe=false
 			if safe and not blocked_at(Vector2(p.x,p.z)) and p.z>=-198 and p.z<=186:
 				driving = false
+				drive.reset()
+				player.get_node("Resident").rotation.z=0
+				personal_car.get_node("Frame").rotation.z=0.
+				if vehicle_id!=6: personal_car.get_node("Frame/Body").rotation=Vector3.ZERO
 				engine.stop()
 				road_speed = 0
 				walk_velocity = Vector3.ZERO
@@ -2377,6 +2367,7 @@ func toggle_car() -> void:
 	player.position = personal_car.position
 	player.rotation.y = personal_car.rotation.y
 	yaw = player.rotation.y
+	drive.reset()
 	driving = true
 	if destination==10: destination=1
 	guiding = false

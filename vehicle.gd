@@ -21,7 +21,7 @@ const RADIUS:=[.348,.39,.384,.394,.385,.35,.3,.317,.356]
 static var meshes:={}
 
 const COST := [800,2400,7800,3300,4500,1850,1250,625,16200]
-const MAX_SPEED := [13,12,19,12,10,14,16,13,18]
+const MAX_SPEED := [17,16,24,15,14,17,21,16,22]
 const BIKE := 6
 
 func part(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:

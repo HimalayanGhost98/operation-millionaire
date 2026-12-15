@@ -41,7 +41,7 @@ func integrate(g,move:Vector3,v:Vector2,elapsed:float)->Vector3:
 	var pace:=5.65 if sprinting else (1.18 if crouch else 3.2)
 	if strafe: pace=minf(pace,1.78 if local.z>.3 else (2.16 if absf(local.x)>.4 else pace))
 	var desired:=move.limit_length(1)*pace
-	if g.driving: desired=g.drive_input(v,dt)
+	if g.driving: desired=Vector3.ZERO
 	elif g.shore.riding: desired=Vector3(0,0,clampf(v.y,-1,1)*6)
 	elif g.shore.seated: desired=Vector3.ZERO
 	if g.shore.stage!=0 and move.length()>.12: g.shore.reset_cast()
@@ -50,7 +50,9 @@ func integrate(g,move:Vector3,v:Vector2,elapsed:float)->Vector3:
 	while remaining>.00001:
 		var step:=minf(remaining,.025)
 		var response:=11.0
-		if g.driving: response=35.
+		if g.driving:
+			desired=g.drive.step(g,v,step)
+			response=55.
 		elif height>0: response=3.6
 		elif strength<.01: response=14.5
 		elif desired.dot(g.walk_velocity)<0: response=18.
@@ -69,6 +71,8 @@ func integrate(g,move:Vector3,v:Vector2,elapsed:float)->Vector3:
 				lift=0
 				land_time=.26
 				g.sound.step(g)
+		if g.driving and shift.length()>.002 and old.distance_to(g.player.position)<shift.length()*.37:
+			g.drive.collide(g)
 		remaining-=step
 	var travel:Vector3=g.player.position-pos
 	var flat:=Vector3(travel.x,0,travel.z)
