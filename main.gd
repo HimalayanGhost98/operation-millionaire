@@ -67,7 +67,6 @@ var claimed := 0
 var night_override := false
 var lamps: Array[MeshInstance3D] = []
 var status_line: Label
-var menu: PopupMenu
 var day: int = 1
 var stock: int = 0
 var owned: bool = false
@@ -78,7 +77,6 @@ var camera: Camera3D
 var hud: Label
 var notice: Label
 var action: Button
-var panel: VBoxContainer
 var direction := Vector2.ZERO
 var joystick: Control
 var knob: Panel
@@ -315,6 +313,69 @@ func downtown_building(p: Vector3, tall: bool) -> void:
 	building.position = p
 	world.add_child(building)
 
+const INK := Color("0b1928ec")
+const MINT := Color("64f1c0")
+const GOLD := Color("ffce70")
+var phone: ColorRect
+var screen: Control
+var summary: Label
+var gps: Label
+var balance_delta: Label
+var last_cash := -1
+var cash_tween: Tween
+var destination := 1
+var nav_names := ["Retail job","Boutique","Wholesale","Apartment","Kiosk","Fishing pier","King Neptune","Coffee","Bike rental","Food truck"]
+var destinations := [Vector3(4,0,0),Vector3(-4,0,12),Vector3(-16,0,-12),Vector3(-16,0,24),Vector3(21,0,36),Vector3(21,0,24),Vector3(21,0,-180),Vector3(4,0,66),Vector3(11,0,-78),Vector3(4,0,-174)]
+
+func tile(color: Color, radius: int = 16) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(radius)
+	style.border_color = Color("ffffff22")
+	style.set_border_width_all(1)
+	return style
+
+func card(parent: Control,rect: Rect2,color: Color = INK) -> Panel:
+	var node := Panel.new()
+	parent.add_child(node)
+	node.position = rect.position
+	node.size = rect.size
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.add_theme_stylebox_override("panel",tile(color))
+	return node
+
+func caption(parent: Control,rect: Rect2,value: String,points: int,color: Color = Color.WHITE) -> Label:
+	var node := Label.new()
+	parent.add_child(node)
+	node.position = rect.position
+	node.size = rect.size
+	node.clip_text = true
+	node.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	node.add_theme_font_size_override("font_size",points)
+	node.add_theme_color_override("font_color",color)
+	node.text = value
+	return node
+
+func key(parent: Control,rect: Rect2,value: String,cb: Callable,primary: bool = false) -> Button:
+	var b := Button.new()
+	parent.add_child(b)
+	b.position = rect.position
+	b.size = rect.size
+	b.text = value
+	b.clip_text = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size",16)
+	for state in ["normal","hover","pressed","disabled"]:
+		var fill := MINT if primary else Color("172c40f5")
+		if state == "pressed": fill = fill.darkened(0.22)
+		if state == "hover": fill = fill.lightened(0.06)
+		if state == "disabled": fill = INK
+		b.add_theme_stylebox_override(state,tile(fill,14))
+		b.add_theme_color_override("font_"+state+"_color",Color("0c2630") if primary and state!="disabled" else Color.WHITE)
+	b.add_theme_color_override("font_color",Color("0c2630") if primary else Color.WHITE)
+	b.pressed.connect(cb)
+	return b
+
 func make_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -322,94 +383,136 @@ func make_ui() -> void:
 	layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var hud_bg := ColorRect.new()
-	root.add_child(hud_bg)
-	hud_bg.position = Vector2(8,5)
-	hud_bg.size = Vector2(710,98)
-	hud_bg.color = Color(0.04,0.09,0.14,0.58)
-	hud_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud = Label.new()
-	root.add_child(hud)
-	hud.position = Vector2(16,10)
-	hud.add_theme_font_size_override("font_size",19)
-	hud.add_theme_color_override("font_color",Color.WHITE)
-	hud.add_theme_color_override("font_outline_color",Color("142d39"))
-	hud.add_theme_constant_override("outline_size",4)
-	notice = Label.new()
-	root.add_child(notice)
-	notice.position = Vector2(16,34)
-	notice.add_theme_color_override("font_color",Color.WHITE)
+	var wallet := card(root,Rect2(28,20,266,82))
+	hud = caption(wallet,Rect2(15,4,156,41),"",27,MINT)
+	summary = caption(wallet,Rect2(166,9,92,30),"",14,GOLD)
+	status_line = caption(wallet,Rect2(15,42,244,33),"",13,Color("cee0ef"))
+	goal_label = caption(root,Rect2(29,110,301,30),"",14,GOLD)
+	goal_label.add_theme_stylebox_override("normal",tile(INK,10))
+	balance_delta = caption(root,Rect2(42,145,240,34),"",22)
+	balance_delta.add_theme_constant_override("outline_size",5)
+	notice = caption(root,Rect2(236,464,468,48),"",15)
+	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice.add_theme_constant_override("outline_size",6)
-	joystick = Control.new()
-	root.add_child(joystick)
-	joystick.position = Vector2(28,350)
-	joystick.size = Vector2(160,160)
-	joystick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var base := Panel.new()
-	joystick.add_child(base)
-	base.size = Vector2(160,160)
-	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.06,0.12,0.18,0.65)
-	style.set_corner_radius_all(80)
-	base.add_theme_stylebox_override("panel",style)
-	knob = Panel.new()
-	joystick.add_child(knob)
-	knob.size = Vector2(64,64)
-	knob.position = Vector2(48,48)
-	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ks := StyleBoxFlat.new()
-	ks.bg_color = Color(0.95,0.78,0.38,0.9)
-	ks.set_corner_radius_all(32)
-	knob.add_theme_stylebox_override("panel",ks)
-	panel = VBoxContainer.new()
-	root.add_child(panel)
-	panel.position = Vector2(750,222)
-	action = add_button("Interact",interact)
-	add_button("End day",func(): end_day())
-	add_button("Business menu",open_menu)
-	add_button("Save",func(): save_game(); notice.text = "Saved on device")
-	status_line = Label.new()
-	root.add_child(status_line)
-	status_line.position = Vector2(16,57)
-	status_line.add_theme_color_override("font_color",Color.WHITE)
-	status_line.add_theme_constant_override("outline_size",6)
 	map_view = Control.new()
 	root.add_child(map_view)
-	map_view.position = Vector2(790,12)
+	map_view.position = Vector2(785,17)
 	map_view.size = Vector2(150,150)
 	map_view.mouse_filter = Control.MOUSE_FILTER_STOP
 	map_view.draw.connect(draw_map)
-	var camera_row := HBoxContainer.new()
-	root.add_child(camera_row)
-	camera_row.position = Vector2(750,170)
-	for i in range(3):
-		var b := Button.new()
-		b.text = ["Map -","Map +","View"][i]
-		camera_row.add_child(b)
-		b.pressed.connect(camera_command.bind(i))
-	goal_label = Label.new()
-	root.add_child(goal_label)
-	goal_label.position = Vector2(16,79)
-	goal_label.add_theme_font_size_override("font_size",14)
-	goal_label.add_theme_color_override("font_color",Color("f4d17e"))
+	gps = caption(root,Rect2(775,168,160,32),"",14,MINT)
+	gps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gps.add_theme_stylebox_override("normal",tile(INK))
+	key(root,Rect2(657,24,112,48),"Phone",open_menu)
+	key(root,Rect2(679,82,90,44),"View",camera_command.bind(2))
+	key(root,Rect2(678,137,91,44),"Route",show_phone.bind("Route"))
+	action = key(root,Rect2(718,449,211,60),"Interact",interact,true)
+	car_button = key(root,Rect2(766,390,163,48),"Garage",car_key)
+	joystick = Control.new()
+	root.add_child(joystick)
+	joystick.position = Vector2(34,347)
+	joystick.size = Vector2(160,160)
+	joystick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var base := card(joystick,Rect2(0,0,160,160),Color("0a1d3299"))
+	base.add_theme_stylebox_override("panel",tile(Color("0a1d3299"),80))
+	knob = card(joystick,Rect2(48,48,64,64))
+	knob.add_theme_stylebox_override("panel",tile(Color("d8fff2cd"),32))
 	portfolio_dialog = AcceptDialog.new()
 	root.add_child(portfolio_dialog)
-	portfolio_dialog.title = "Your business empire"
-	menu = PopupMenu.new()
-	root.add_child(menu)
-	for t in ["Borrow $500", "Repay $500", "Deposit $100", "Withdraw $100", "Marketing $50", "Enter / exit boutique", "Travel: Virginia Beach", "Travel: Kathmandu", "Travel: Manila", "Real geography (online map)", "Restock 10 items", "Hire employee", "Price + $5", "Price - $5", "Business portfolio", "Claim mission reward", "Toggle night preview", "Export save", "Import save", "Upgrade boutique", "Change boutique theme", "Market and daily report", "Real Oceanfront map preview", "3D geographic preview", "Graphics quality", "Emergency reserve", "Save backup"]:
-		menu.add_item(t)
-	menu.id_pressed.connect(menu_action)
-	car_button = add_button("Buy car $800",toggle_car)
-	add_button("Expand business",expansion_dialog)
-func add_button(t: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = t
-	b.custom_minimum_size = Vector2(202,38)
-	panel.add_child(b)
-	b.pressed.connect(cb)
-	return b
+	portfolio_dialog.title = "Portfolio"
+	phone = ColorRect.new()
+	root.add_child(phone)
+	phone.color = Color("04111bbb")
+	phone.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	phone.hide()
+
+func car_key() -> void:
+	if car_owned: toggle_car()
+	else: show_phone("Garage")
+
+func close_phone() -> void:
+	phone.hide()
+	if is_instance_valid(screen): screen.queue_free()
+
+func show_phone(page: String = "Home") -> void:
+	guiding = false
+	direction = Vector2.ZERO
+	stick_id = -1
+	camera_touches.clear()
+	map_touches.clear()
+	knob.position = Vector2(48,48)
+	if is_instance_valid(screen): screen.queue_free()
+	phone.show()
+	screen = card(phone,Rect2(179,32,602,476),Color("091828"))
+	screen.modulate.a = 0.0
+	screen.create_tween().tween_property(screen,"modulate:a",1.0,0.14)
+	caption(screen,Rect2(25,14,390,40),"Millionaire   /   "+page,21,MINT)
+	key(screen,Rect2(457,14,122,42),"Resume" if page=="Home" else "Back",close_phone if page=="Home" else open_menu)
+	var description := "%s   /   Day %d     •     Cash $%d     •     Net worth $%d" % [city_names[city],day,cash,net_worth()]
+	var items := {}
+	match page:
+		"Home":
+			items={"Bank":"Bank","Businesses":"Businesses","Inventory":"Inventory","Garage":"Garage","Properties":"Properties","Route":"Route","Missions":"Missions","Settings":"Settings","Save":30,"End day":31}
+		"Bank":
+			description = "Bank $%d    /    Debt $%d    /    Reserve $%d\nDaily loan interest 0.05%%    /    Credit limit $5,000" % [savings,debt,economy_reserve]
+			items={"Deposit $100":2,"Withdraw $100":3,"Borrow $500":0,"Repay up to $500":1,"Reserve $100":25,"Release reserve":33}
+		"Businesses":
+			description = "Sales %d   /   Revenue $%d   /   Costs $%d   /   Rep %d\nBoutique • $1,500 purchase, $15 daily rent, $45 per employee" % [last_sales,last_revenue,last_expenses,reputation]
+			items={"Portfolio":14,"New businesses":32,"Enter or exit shop":5,"Upgrade boutique":19,"Hire staff • $300":11,"Marketing • $50":4,"Interior palette":20,"Market report":21,"Inventory":"Inventory","Route to boutique":101}
+		"Inventory":
+			description = "Apparel   %d × $%d    /    Beach goods   %d\nCoffee supplies   %d     Bikes   %d     Food supplies   %d" % [stock,price,kiosk_stock,venture_stock[0],venture_stock[1],venture_stock[2]]
+			items={"Buy 10 • $%d"%wholesale_cost():10,"Wholesale route":102,"Price + $5":12,"Price − $5":13,"Manage branches":32}
+		"Properties":
+			items={"Virginia Beach":6,"Kathmandu":7,"Manila":8,"Expand":32,"3D district":23,"Oceanfront map":22,"OpenStreetMap":9,"Find apartment":103}
+		"Route":
+			description = "Choose a destination. Follow the mint bearing on your map."
+			for i in nav_names.size(): items[nav_names[i]]=100+i
+		"Missions":
+			description = goal_label.text+"\nWork shifts pay $120. Save $1,500 to buy your first boutique."
+			items={"Find work":100,"Claim reward":15,"Find boutique":101,"Find kiosk":104}
+		"Settings":
+			description = "V10.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
+			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26}
+		"Garage":
+			description = "Buy a sedan and collect it on 16th Street."
+			items={"Buy sedan • $800":37}
+	var index := 0
+	for label in items:
+		var rect := Rect2(24+280*(index%2),139+63*floori(index/2.0),273,54)
+		key(screen,rect,label,phone_action.bind(items[label]),index==0)
+		index+=1
+	var info := caption(screen,Rect2(26,62,550,70),description,15,Color("c6dae7"))
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func phone_action(id: Variant) -> void:
+	if id is String:
+		show_phone(id)
+		return
+	close_phone()
+	if id>=100:
+		destination = id-100
+		notice.text = "Tracking "+str(nav_names[destination])
+		map_view.queue_redraw()
+		return
+	match id:
+		30: save_game(); notice.text = "Saved on device"
+		31: end_day()
+		32: expansion_dialog()
+		33: cash+=economy_reserve; economy_reserve=0; refresh(); save_game()
+		34,35,36: camera_command(36-id)
+		37: toggle_car()
+		_: menu_action(id)
+
+func net_worth() -> int:
+	var value := cash+savings+economy_reserve-debt+stock*15+(1500 if owned else 0)
+	for i in 3:
+		if i!=city and branches[i]: value+=1500+int(inventory[i])*15
+		if ventures[i]: value+=int(VENTURE_COST[i])+int(venture_stock[i])*int(VENTURE_SUPPLY[i])
+	for i in 2:
+		if local_owned[i]: value+=2000+i*500+int(local_stock[i])*15
+	return value+(900+kiosk_stock*8 if kiosk_owned else 0)+(480 if car_owned else 0)
+
 func clear_boutique_route() -> bool:
 	if interior or driving or absf(player.position.x + 4.0) > 1.0: return false
 	if player.position.z < -6.0 or player.position.z > 20.0: return false
@@ -452,6 +555,7 @@ func move_player_step(next: Vector3) -> void:
 			player.position.z = next.z
 
 func _process(dt: float) -> void:
+	if phone.visible: return
 	clock += dt
 	for i in range(surf.size()):
 		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
@@ -518,7 +622,7 @@ func _process(dt: float) -> void:
 		personal_car.rotation.y = player.rotation.y
 	personal_car.visible = car_owned and not interior
 	car_button.disabled = interior
-	car_button.text = "Exit car" if driving else ("Enter car" if car_owned else "Buy car $800")
+	car_button.text = "Exit car" if driving else ("Enter car" if car_owned else "Garage")
 	if first_person and not driving:
 		player.hide()
 		head_yaw = lerp_angle(head_yaw,yaw,minf(dt*14.0,1.0))
@@ -604,7 +708,7 @@ func _process(dt: float) -> void:
 		var offset := boutique_door() - player.position
 		if offset.length() <= 24.0 and not driving:
 			var local := offset.rotated(Vector3.UP,-yaw)
-			var arrow := ["↑","↗","→","↘","↓","↙","←","↖"][posmod(roundi(atan2(local.x,-local.z)*4.0/PI),8)] as String
+			var arrow := ["Ahead","Right","Right","Right","Back","Left","Left","Left"][posmod(roundi(atan2(local.x,-local.z)*4.0/PI),8)] as String
 			action.text = "%s Boutique %d m" % [arrow,ceili(offset.length())]
 	action.disabled = idx<0 or driving
 	if idx < 0 and (guiding or clear_boutique_route()):
@@ -759,10 +863,18 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V9.2.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
-	if is_instance_valid(status_line):
-		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
-		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
+	hud.text = "$%d" % cash
+	summary.text = "DAY  %d" % day
+	status_line.text = "Bank $%d    Debt $%d    Stock %d" % [savings,debt,stock]
+	if last_cash != -1 and cash!=last_cash:
+		if cash_tween: cash_tween.kill()
+		balance_delta.text = ("+ $" if cash>last_cash else "− $")+str(absi(cash-last_cash))
+		balance_delta.modulate = MINT if cash>last_cash else Color("ff876f")
+		balance_delta.position.y = 166
+		cash_tween = create_tween().set_parallel()
+		cash_tween.tween_property(balance_delta,"position:y",139.0,1.2)
+		cash_tween.tween_property(balance_delta,"modulate:a",0.0,0.6).set_delay(0.75)
+	last_cash = cash
 	if notice.text.is_empty(): notice.text="Welcome back. Explore the city and grow your empire."
 	update_mission()
 func save_game() -> void:
@@ -814,11 +926,8 @@ func load_game() -> void:
 		player.show()
 		decorate_city()
 func open_menu() -> void:
-	guiding = false
-	direction = Vector2.ZERO
-	stick_id = -1
-	knob.position = Vector2(48,48)
-	menu.popup_centered(Vector2i(340,420))
+	show_phone()
+
 func menu_action(id: int) -> void:
 	match id:
 		0:
@@ -950,7 +1059,7 @@ func decorate_city() -> void:
 		cube(Vector3(13,4.2,12),Vector3(1.5,0.5,1.5),Color("b34c48"),landmark)
 
 func _input(event: InputEvent) -> void:
-	if not is_instance_valid(joystick): return
+	if not is_instance_valid(joystick) or phone.visible: return
 	if event is InputEventScreenTouch:
 		if not event.pressed:
 			camera_touches.erase(event.index)
@@ -962,7 +1071,7 @@ func _input(event: InputEvent) -> void:
 				direction = Vector2.ZERO
 				knob.position = Vector2(48,48)
 			return
-		if menu.visible: return
+		if phone.visible: return
 		if map_view.get_global_rect().has_point(event.position) or (map_touches.size()==1 and event.position.x>690 and event.position.y<220):
 			map_touches[event.index] = event.position
 			if map_touches.size()==2:
@@ -1070,6 +1179,13 @@ func draw_map() -> void:
 			var marker := map_point(venture_sites[i])
 			if marker.distance_to(center)<61:
 				map_view.draw_circle(marker,4,Color("58d68d") if ventures[i] else Color("c79cf0"))
+	var target := map_point(destinations[destination])
+	var route := center+(target-center).limit_length(60)
+	map_view.draw_line(center,route,MINT,2.0,true)
+	map_view.draw_circle(route,5,MINT)
+	map_view.draw_arc(center,70,0,TAU,64,MINT,1.4,true)
+	map_view.draw_string(ThemeDB.fallback_font,Vector2(70,19),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
+	gps.text = "Inside shop" if interior else "%s  %d m" % [nav_names[destination],roundi(player.position.distance_to(destinations[destination]))]
 	var forward := Vector2(-sin(player.rotation.y),-cos(player.rotation.y))
 	var side := forward.orthogonal()
 	map_view.draw_colored_polygon(PackedVector2Array([center+forward*8,center-forward*5+side*5,center-forward*5-side*5]),Color.WHITE)
@@ -1090,7 +1206,7 @@ func update_mission() -> void:
 		goal_label.text = "All starter missions completed"
 		return
 	var goals := ["Complete 3 work shifts","Own a boutique","Sell 20 boutique items","Buy a beach kiosk","Sell 25 kiosk items"]
-	goal_label.text = "MISSION: " + ("Reward ready - claim in menu" if mission_done() else goals[claimed])
+	goal_label.text = "   GOAL    " + ("Reward ready - claim in menu" if mission_done() else goals[claimed])
 func claim_mission() -> void:
 	if mission_done():
 		var reward := int([100,200,300,200,400][claimed])
@@ -1102,9 +1218,7 @@ func claim_mission() -> void:
 func show_portfolio() -> void:
 	var branch_count := branches.count(true) + (1 if owned and not branches[city] else 0) - (1 if not owned and branches[city] else 0)
 	branch_count += local_owned.count(true)
-	var assets := cash + savings + economy_reserve - debt + branch_count*1500 + stock*15 + (900+kiosk_stock*8 if kiosk_owned else 0)
-	for i in range(3):
-		if ventures[i]: assets += int(VENTURE_COST[i])+int(venture_stock[i])*int(VENTURE_SUPPLY[i])
+	var assets := net_worth()
 	portfolio_dialog.dialog_text = "Cash: $%d\nSavings: $%d\nDebt: $%d\nEstimated net worth: $%d\nBoutiques: %d\nBoutique sales: %d\nKiosk: %s\nKiosk stock: %d\nKiosk sales: %d\nWork shifts: %d" % [cash,savings,debt,assets,branch_count,total_sales,"Owned" if kiosk_owned else "Not owned",kiosk_stock,kiosk_sales,shifts]
 	portfolio_dialog.dialog_text += "\nOther businesses: %d" % ventures.count(true)
 	portfolio_dialog.popup_centered(Vector2i(360,390))
