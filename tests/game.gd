@@ -254,6 +254,7 @@ func run() -> void:
 	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
 	game.foot_audio.stop()
 	game.coast_audio.stop()
+	game.traffic_audio.stop()
 	await create_timer(0.25).timeout
 	game.queue_free()
 	await process_frame

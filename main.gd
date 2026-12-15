@@ -212,6 +212,10 @@ func _ready() -> void:
 	setup_environment_audio()
 	engine.stream = engine_sound()
 	add_child(engine)
+	add_child(traffic_audio)
+	traffic_audio.stream=engine.stream
+	traffic_audio.volume_db=-60
+	traffic_audio.play()
 	build_local_storefronts()
 	build_venture_sites()
 	street_details()
@@ -223,9 +227,17 @@ func _ready() -> void:
 	cube(Vector3(0,1.5,-6),Vector3(14,3,0.2),Color("648e88"),room)
 	for x in [-4,0,4]:
 		cube(Vector3(x,0.6,-2),Vector3(2.5,1.2,1),Color("91694d"),room)
-		for j in range(4):
-			cube(Vector3(x-0.9+j*0.6,1.35,-2),Vector3(0.4,0.3,0.6),colors[j],room)
-	cube(Vector3(4,0.6,3),Vector3(3,1.2,1),Color("355e65"),room)
+		cube(Vector3(x,1.19,-2),Vector3(2.6,0.08,1.07),Color("e2ceb0"),room)
+		for y in [0.43,0.83]:
+			cube(Vector3(x,y,-1.49),Vector3(2.44,0.035,0.025),Color("613c30"),room)
+			cube(Vector3(x,y+0.17,-1.46),Vector3(0.43,0.04,0.035),Color("e9b872"),room)
+	cube(Vector3(4,0.6,3),Vector3(3,1.2,1),Color("203d44"),room)
+	cube(Vector3(4,1.18,3),Vector3(3.15,0.09,1.14),Color("c4ad92"),room)
+	for i in 16:
+		cube(Vector3(2.61+i*0.185,0.6,3.52),Vector3(0.055,1.07,0.04),Color("54767a"),room)
+	for side in [-1,1]:
+		cube(Vector3(6.65*side,1.4,1.6),Vector3(0.18,2.8,1.72),Color("a88655"),room)
+		cube(Vector3(6.54*side,1.4,1.6),Vector3(0.06,2.68,1.58),Color("8eb9c0"),room)
 	build_shop_details()
 	room.hide()
 	player = Node3D.new()
@@ -247,7 +259,7 @@ func _ready() -> void:
 		n.rotation.y = PI if i%2==0 else 0.0
 	for i in range(10):
 		var car := vehicles.build(i%6)
-		car.position = Vector3(0.95 if i%2==0 else -0.95,0,i*37.2-192)
+		car.position = Vector3(-0.95 if i%2==0 else 0.95,0,i*37.2-192)
 		add_child(car)
 		contact_shadow(car,1.05,1.75)
 		cars.append(car)
@@ -411,6 +423,7 @@ var phone: ColorRect
 var screen: Control
 var summary: Label
 var gps: Label
+var speedometer: Label
 var balance_delta: Label
 var last_cash := -1
 var cash_tween: Tween
@@ -497,6 +510,10 @@ func make_ui() -> void:
 	gps = caption(root,Rect2(775,168,160,32),"",14,MINT)
 	gps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gps.add_theme_stylebox_override("normal",tile(INK))
+	speedometer = caption(root,Rect2(712,322,216,51),"",18,MINT)
+	speedometer.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	speedometer.add_theme_stylebox_override("normal",tile(INK))
+	speedometer.hide()
 	key(root,Rect2(657,24,112,48),"Phone",open_menu)
 	key(root,Rect2(679,82,90,44),"View",camera_command.bind(2))
 	key(root,Rect2(678,137,91,44),"Route",show_phone.bind("Route"))
@@ -522,6 +539,9 @@ func make_ui() -> void:
 	phone.hide()
 
 func car_key() -> void:
+	if interior:
+		menu_action(5)
+		return
 	if car_owned: toggle_car()
 	else: show_phone("Garage")
 
@@ -799,15 +819,6 @@ func serve_queue(dt: float) -> void:
 		customer_stage+=1
 	animate_person(shop_customer,moving,2.1)
 
-func clear_boutique_route() -> bool:
-	if interior or driving or absf(player.position.x + 4.0) > 1.0: return false
-	if player.position.z < -6.0 or player.position.z > 20.0: return false
-	var start := Vector2(player.position.x,player.position.z)
-	var door := Vector2(boutique_door().x,boutique_door().z)
-	for obstacle in obstacles:
-		if obstacle.intersects(Rect2(start,door-start).abs().grow(0.01)): return false
-	return true
-
 func boutique_door() -> Vector3:
 	return sites[1] + Vector3(4,0,0)
 
@@ -927,8 +938,10 @@ func _process(dt: float) -> void:
 		personal_car.position = player.position
 		personal_car.rotation.y = player.rotation.y
 	personal_car.visible = car_owned and not interior
-	car_button.disabled = interior
-	car_button.text = "Exit car" if driving else ("Enter car" if car_owned else "Garage")
+	speedometer.visible = driving
+	if driving:
+		speedometer.text = "%s   %d mph   /   %d%%" % ["R" if road_speed<0 else "D",roundi(absf(road_speed)*2.237),int(condition)]
+	car_button.text = "Leave shop" if interior else ("Park & exit" if driving else ("Enter vehicle" if car_owned and personal_car.position.distance_to(player.position)<=4 else ("Locate vehicle" if car_owned else "Garage")))
 	if driving and first_person:
 		camera.position = player.position-player.basis.z*0.79+Vector3.UP*1.24
 		camera.rotation = Vector3(-0.08,player.rotation.y,0)
@@ -971,18 +984,19 @@ func _process(dt: float) -> void:
 		var walker := walkers[i]
 		var pace := 0.8+i*0.03
 		var forward := -walker.basis.z
-		walker.position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*pace*forward.z+i*23.25+4,372)-192)
+		walker.position = Vector3(3.83 if i%2==0 else -3.83,0,fposmod(clock*pace*forward.z+i*23.25+4,372)-192)
 		walker.visible = not interior and walker.position.distance_squared_to(player.position) < (625.0 if graphics_mode == 0 else 3025.0)
 		if walker.visible:
 			animate_person(walker,true,pace)
+	var nearest_engine := 18.0
 	for i in range(cars.size()):
 		var car := cars[i]
 		var junction := absf(car.position.z-roundf(car.position.z/12.0)*12.0)
 		var pace := 2.15 if junction<2 else 4.1
 		var target := car.position-car.basis.z*pace*minf(dt,0.15)
 		target.z = fposmod(target.z+192,372)-192
-		var blocked := target.distance_squared_to(player.position)<4.84
-		if car_owned and target.distance_squared_to(personal_car.position)<5.76: blocked=true
+		var blocked := not interior and target.distance_squared_to(player.position)<3.4
+		if car_owned and absf(target.x-personal_car.position.x)<1.43 and absf(target.z-personal_car.position.z)<2.76: blocked=true
 		for other in cars:
 			if car!=other and target.x==other.position.x and (other.position.z-target.z)*(-car.basis.z.z)>0 and absf(other.position.z-target.z)<3.5: blocked=true
 		if not blocked:
@@ -991,6 +1005,9 @@ func _process(dt: float) -> void:
 			car.position = target
 		elif car.visible: Vehicle.roll(car,0,0,true)
 		car.visible = not interior and car.position.distance_squared_to(player.position)<camera.far*camera.far
+		if car.visible and not blocked: nearest_engine=minf(nearest_engine,car.position.distance_to(player.position))
+	traffic_audio.volume_db=lerpf(traffic_audio.volume_db,-60.0 if interior or driving else -25.0-nearest_engine*1.9,minf(1,dt*5))
+	traffic_audio.pitch_scale=1.45-nearest_engine*0.021
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
@@ -1008,8 +1025,12 @@ func _process(dt: float) -> void:
 			display_items[j].visible = j<(int(local_stock[active_local]) if active_local>=0 else stock)
 		var at_exit := player.position.distance_to(Vector3(0,0,4.6)) < 1.4
 		var at_counter := player.position.distance_to(Vector3(4,0,1.8)) < 1.8
-		action.text = "Exit boutique" if at_exit else ("Serve customer" if customer_ready else "Customer browsing...")
+		action.text = "Exit boutique" if at_exit else ("Go to checkout" if not at_counter else ("Serve customer" if customer_ready else "Customer browsing..."))
 		action.disabled = not at_exit and (not at_counter or not customer_ready)
+		return
+	if driving:
+		action.text = "Brake" if absf(road_speed)>0.1 else "Parked"
+		action.disabled = absf(road_speed)<=0.1
 		return
 	if guiding:
 		action.text="Stop walking"
@@ -1029,14 +1050,8 @@ func _process(dt: float) -> void:
 	action.text = (names + extra_names)[idx] if idx>=0 else "Walk near a shop"
 	if idx == 1:
 		action.text = "Enter boutique" if owned else "Buy boutique $1,500"
-	elif idx < 0:
-		var offset := boutique_door() - player.position
-		if offset.length() <= 24.0 and not driving:
-			var local := offset.rotated(Vector3.UP,-yaw)
-			var arrow := ["Ahead","Right","Right","Right","Back","Left","Left","Left"][posmod(roundi(atan2(local.x,-local.z)*4.0/PI),8)] as String
-			action.text = "%s Boutique %d m" % [arrow,ceili(offset.length())]
 	action.disabled = idx<0 or driving
-	if idx < 0 and not driving and (clear_boutique_route() or player.position.distance_to(boutique_door())<26):
+	if idx < 0 and not driving and player.position.distance_to(boutique_door())<26:
 		action.text = "Stop walking" if guiding else "Walk to boutique"
 		action.disabled = false
 func interact() -> void:
@@ -1045,7 +1060,9 @@ func interact() -> void:
 		walk_velocity=Vector3.ZERO
 		return
 	if driving:
-		notice.text = "Exit your car first."
+		road_speed=0.0
+		walk_velocity=Vector3.ZERO
+		notice.text = "Release the stick to remain stopped."
 		return
 	if interior:
 		if player.position.distance_to(Vector3(0,0,4.6)) < 1.4:
@@ -1089,7 +1106,7 @@ func interact() -> void:
 				if cash>=1500:
 					cash-=1500
 					owned=true
-					notice.text="Boutique purchased! Tap Enter boutique."
+					notice.text="Boutique purchased! Order apparel in Phone > Inventory."
 				else: notice.text="Need $1,500 to buy boutique."
 			else:
 				menu_action(5)
@@ -1324,7 +1341,11 @@ func menu_action(id: int) -> void:
 				return
 			if not driving and (interior or (owned and nearest()==1)):
 				interior=not interior
-				if interior: reset_customers()
+				if interior:
+					reset_customers()
+					notice.text = "Walk to checkout to serve shoppers." if stock>0 else "Empty racks. Use Phone > Inventory to buy apparel."
+				else:
+					notice.text = "Back on Atlantic Avenue."
 				yaw = 0.0
 				head_yaw = yaw
 				world.visible=not interior
@@ -1426,6 +1447,10 @@ func decorate_city() -> void:
 		cube(Vector3(13,4.2,12),Vector3(1.5,0.5,1.5),Color("b34c48"),landmark)
 
 func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		if phone.visible: close_phone()
+		else: open_menu()
+		return
 	if not is_instance_valid(joystick) or phone.visible: return
 	if event is InputEventScreenTouch:
 		if not event.pressed:
@@ -1438,7 +1463,6 @@ func _input(event: InputEvent) -> void:
 				direction = Vector2.ZERO
 				knob.position = Vector2(48,48)
 			return
-		if phone.visible: return
 		if map_view.get_global_rect().has_point(event.position) or (map_touches.size()==1 and event.position.x>690 and event.position.y<220):
 			map_touches[event.index] = event.position
 			if map_touches.size()==2:
@@ -1447,7 +1471,7 @@ func _input(event: InputEvent) -> void:
 				map_pinch_zoom = map_zoom
 			get_viewport().set_input_as_handled()
 			return
-		if get_viewport().gui_get_hovered_control() is Button or (event.position.x>649 and event.position.y<190) or event.position.x>710: return
+		if (event.position.x>649 and event.position.y<190) or event.position.x>710: return
 		if stick_id == -1 and joystick.get_global_rect().has_point(event.position):
 			stick_id = event.index
 			move_stick(event.position)
@@ -1821,6 +1845,23 @@ func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 		for j in 9:
 			var canopy := cube(p+Vector3(front*2.94,2.56,j*0.52-2.08),Vector3(1.12,0.08,0.52),Color("f5e9cf") if j%2==0 else accent)
 			canopy.rotation.z = -front*0.23
+	for side in [-1,1]:
+		var depth := float(side)*2.51
+		for bay in [-1.38,0.0,1.38]:
+			cube(p+Vector3(bay,1.59,depth),Vector3(1.16,1.79,0.045),accent)
+			cube(p+Vector3(bay,1.62,depth+side*0.037),Vector3(1.03,1.59,0.045),Color("395967"))
+			cube(p+Vector3(bay,2.05,depth+side*0.07),Vector3(1.13,0.059,0.045),wall)
+			cube(p+Vector3(bay,0.68,depth),Vector3(1.22,0.12,0.22),wall.lightened(0.12))
+		cube(p+Vector3(0,h-0.42,depth),Vector3(4.8,0.18,0.08),accent)
+		if idx==1:
+			var blade := Label3D.new()
+			world.add_child(blade)
+			blade.position=p+Vector3(0,2.81,side*2.62)
+			blade.rotation.y=0.0 if side>0 else PI
+			blade.text="ATLANTIC   /   GOODS"
+			blade.font_size=50
+			blade.pixel_size=0.007
+			blade.visibility_range_end=23
 	cube(p+Vector3(0,h/2,0),Vector3(4.8,h,5.0),wall)
 	cube(p+Vector3(0,h,0),Vector3(5.1,0.24,5.2),accent)
 	var glass := Color("395967")
@@ -1973,7 +2014,7 @@ func shop_label(p: Vector3, value: String) -> void:
 	var label := Label3D.new()
 	label.text = value
 	label.font_size = 36
-	label.pixel_size = 0.012
+	label.pixel_size = 0.0075
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	room.add_child(label)
 	label.position = p
@@ -2018,7 +2059,7 @@ func build_shop_details() -> void:
 	cube(Vector3(4,1.3,3),Vector3(0.55,0.25,0.4),Color("292c30"),room)
 	cube(Vector3(4,1.5,3.1),Vector3(0.48,0.32,0.08),Color("668e9f"),room)
 	shop_label(Vector3(4,2.1,3),"CHECKOUT")
-	shop_label(Vector3(0,2.6,-5.7),"YOUR BOUTIQUE")
+	shop_label(Vector3(0,2.62,-5.34),"ATLANTIC   /   GOODS")
 	shop_label(Vector3(0,1.6,5.1),"EXIT")
 	cube(Vector3(0,0.02,4.6),Vector3(2.2,0.04,1.2),Color("648e88"),room)
 	shop_customer = Node3D.new()
@@ -2084,6 +2125,7 @@ var road_speed := 0.0
 var steering := 0.0
 var braking := false
 var engine := AudioStreamPlayer.new()
+var traffic_audio := AudioStreamPlayer.new()
 
 func engine_sound() -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
@@ -2158,6 +2200,7 @@ func build_personal_car() -> void:
 	personal_car = vehicles.build(vehicle_id)
 	add_child(personal_car)
 	contact_shadow(personal_car,0.44 if vehicle_id==6 else 1.05,1.68)
+	personal_car.position = Vector3(-1.60,0,0)
 	personal_car.visible = car_owned and not interior
 	destinations[10] = personal_car.position
 
