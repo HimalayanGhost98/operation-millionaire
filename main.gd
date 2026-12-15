@@ -441,6 +441,7 @@ var phone: ColorRect
 var screen: Control
 var summary: Label
 var gps: Label
+var strain:ProgressBar
 var speedometer: Label
 var balance_delta: Label
 var last_cash := -1
@@ -532,6 +533,14 @@ func make_ui() -> void:
 	speedometer.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	speedometer.add_theme_stylebox_override("normal",tile(INK))
 	speedometer.hide()
+	strain=ProgressBar.new()
+	root.add_child(strain)
+	strain.position=Vector2(730,416)
+	strain.size=Vector2(192,16)
+	strain.show_percentage=false
+	strain.add_theme_stylebox_override("background",tile(INK,8))
+	strain.add_theme_stylebox_override("fill",tile(MINT,8))
+	strain.hide()
 	key(root,Rect2(657,24,112,48),"Phone",open_menu)
 	key(root,Rect2(679,82,90,44),"View",camera_command.bind(2))
 	key(root,Rect2(678,137,91,44),"Route",show_phone.bind("Route"))
@@ -564,6 +573,9 @@ func tour_shop() -> void:
 	notice.text="Preview • Walk around, then exit to purchase."
 
 func car_key() -> void:
+	if shore.stage!=shore.READY:
+		shore.reset_cast()
+		return
 	if interior:
 		menu_action(5)
 		return
@@ -1011,6 +1023,13 @@ func _process(dt: float) -> void:
 	if driving:
 		speedometer.text = "%s   %d mph   /   %d%%" % ["R" if road_speed<0 else "D",roundi(absf(road_speed)*2.237),int(condition)]
 	car_button.text = "Exit" if interior else ("Park & exit" if driving else ("Enter vehicle" if car_owned and personal_car.position.distance_to(player.position)<=4 else ("Locate vehicle" if car_owned else "Garage")))
+	strain.visible=shore.stage==shore.REEL
+	if strain.visible:
+		strain.value=shore.tension*100.
+		var bar:=strain.get_theme_stylebox("fill") as StyleBoxFlat
+		bar.bg_color=Color("ff795a") if shore.tension>.57 else MINT
+	car_button.visible=not strain.visible
+	if shore.stage!=shore.READY: car_button.text="Stow rod"
 	if driving and first_person:
 		camera.position = player.position-player.basis.z*0.79+Vector3.UP*1.24
 		camera.rotation = Vector3(-0.08,player.rotation.y,0)
@@ -1076,6 +1095,11 @@ func _process(dt: float) -> void:
 		var target := car.position-car.basis.z*pace*minf(dt,0.15)
 		target.z = fposmod(target.z+192,372)-192
 		var blocked := not interior and target.distance_squared_to(player.position)<3.4
+		if not interior and junction<2.5:
+			for w in walkers:
+				if w.visible and w.position.distance_squared_to(target)<2.4:
+					blocked=true
+					break
 		if car_owned and absf(target.x-personal_car.position.x)<1.43 and absf(target.z-personal_car.position.z)<2.76: blocked=true
 		for other in cars:
 			if car!=other and target.x==other.position.x and (other.position.z-target.z)*(-car.basis.z.z)>0 and absf(other.position.z-target.z)<3.5: blocked=true
@@ -2256,6 +2280,10 @@ func upgrade_boutique() -> void:
 
 func travel_blocked(p: Vector2) -> bool:
 	if not driving: return blocked_at(p)
+	for w in walkers:
+		var offset:=p-Vector2(w.position.x,w.position.z)
+		if w.visible and offset.length_squared()<1.69 and offset.length_squared()<Vector2(player.position.x-w.position.x,player.position.z-w.position.z).length_squared():
+			return true
 	for car in cars:
 		var delta := p-Vector2(car.position.x,car.position.z)
 		if absf(delta.x)<1.27 and absf(delta.y)<2.23: return true
@@ -2311,16 +2339,18 @@ func deal(index: int) -> void:
 	save_game()
 
 func drive_input(v: Vector2,dt: float) -> Vector3:
-	var throttle := -v.y
+	var throttle := clampf(-v.y,-1.,1.)
 	var limit := float(Vehicle.MAX_SPEED[vehicle_id])*(0.6+0.004*condition)
 	braking = throttle*road_speed < -0.1
 	var desired := throttle*(limit if throttle>0 else 4.5)
+	if braking: desired=0.
 	var accel := 15.0 if braking else (4.5 if absf(throttle)<0.05 else 7.0)
 	road_speed = move_toward(road_speed,desired,accel*dt)
-	steering = lerpf(steering,-v.x*0.59,1.0-exp(-9.0*dt))
+	var turn:=lerpf(.59,.32,smoothstep(4.,15.,absf(road_speed)))
+	steering = lerpf(steering,-clampf(v.x,-1.,1.)*turn,1.0-exp(-9.0*dt))
 	player.rotation.y += steering*clampf(road_speed,-4.0,4.0)*dt
 	yaw = lerp_angle(yaw,player.rotation.y,1.0-exp(-7.0*dt))
-	engine.pitch_scale = 0.9+absf(road_speed)*0.14
+	engine.pitch_scale = lerpf(engine.pitch_scale,.78+minf(1.43,absf(road_speed)*.115),1.-exp(-6.*dt))
 	engine.volume_db = -24+absf(throttle)*5
 	return -player.basis.z*road_speed
 

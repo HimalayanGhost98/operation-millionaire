@@ -49,10 +49,51 @@ func motorcycle() -> Node3D:
 			var fork := BoxMesh.new()
 			fork.size = Vector3(0.045,0.79,0.06)
 			part(bike,fork,Vector3(side*0.10,0.61,end*0.60),Color("495466")).rotation.x = -end*0.5
-	for item in [[0.5,0.05,0.48,0.55,1.08,"26293a"],[0.82,0.23,0.5,0.38,0.75,"cd3925"],[0.82,-0.43,0.42,0.17,0.86,"251f29"],[1.12,0.47,0.87,0.065,0.07,"414553"],[0.97,0.73,0.22,0.2,0.13,"fff1b6"]]:
-		var shape := BoxMesh.new()
-		shape.size = Vector3(item[2],item[3],item[4])
-		part(bike,shape,Vector3(0,item[0],item[1]),Color(item[5]))
+	# Change cross-section along the bike to form a tapered tank and tail.
+	var shell:=SurfaceTool.new()
+	shell.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var profile:=[[ -.91,.87,.071,.07],[-.72,.82,.172,.10],[-.35,.77,.199,.11],[-.1,.74,.21,.124],[.12,.78,.253,.209],[.34,.8,.244,.23],[.55,.78,.126,.135]]
+	var previous: Array[Vector3]=[]
+	for row in range(profile.size()):
+		var ring: Array[Vector3]=[]
+		var values:Array=profile[row]
+		for j in 12:
+			var a:=TAU*j/12.
+			ring.append(Vector3(values[2]*cos(a),values[1]+values[3]*sin(a),values[0]))
+		if row>0:
+			for j in 12:
+				var nxt:=(j+1)%12
+				shell.set_color(Color("212737") if row in [2,3] and j<6 else Color("be3724"))
+				for point in [previous[j],ring[j],ring[nxt],previous[j],ring[nxt],previous[nxt]]: shell.add_vertex(point)
+		previous=ring
+	shell.generate_normals()
+	var fairing:=part(bike,shell.commit(),Vector3.ZERO,Color.WHITE)
+	var paint:=fairing.material_override as StandardMaterial3D
+	paint.vertex_color_use_as_albedo=true
+	paint.cull_mode=BaseMaterial3D.CULL_DISABLED
+	paint.metallic=.32
+	var motor:=CylinderMesh.new()
+	motor.height=.39
+	motor.top_radius=.235
+	motor.bottom_radius=.235
+	motor.radial_segments=14
+	part(bike,motor,Vector3(0,.49,.01),Color("303545")).rotation.z=PI*.5
+	var pipe:=CylinderMesh.new()
+	pipe.height=.85
+	pipe.top_radius=.055
+	pipe.bottom_radius=.072
+	for s in [-1,1]:
+		part(bike,pipe,Vector3(s*.204,.38,-.43),Color("9ba5a6")).rotation.x=1.8
+	part(bike,pipe,Vector3(0,1.1,.48),Color("292d34")).rotation.z=PI*.5
+	var lens:=SphereMesh.new()
+	lens.radius=.114
+	lens.height=.211
+	lens.radial_segments=14
+	lens.rings=6
+	var headlamp:=part(bike,lens,Vector3(0,1,.666),Color("fff2ba"))
+	var glow:=headlamp.material_override as StandardMaterial3D
+	glow.emission_enabled=true
+	glow.emission=Color("fff2ba")
 	return bike
 
 func build(index: int) -> Node3D:
