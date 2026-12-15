@@ -30,7 +30,7 @@ var venture_profit := [0,0,0]
 var venture_manual := [0,0,0]
 var venture_rentals := 0
 var coastal_sky: ProceduralSkyMaterial
-var graphics_mode := 0 if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") else 1
+var graphics_mode := 0 if OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available()) else 1
 var economy_reserve := 0
 const VENTURE_LIMIT = [18,8,14]
 const VENTURE_NAMES = ["Coffee shop","Bike rental","Food truck"]
@@ -85,6 +85,7 @@ var stick_id := -1
 var facing := Vector3(0,0,-1)
 var map_label: Label
 var map_view: Control
+var guiding := false
 var yaw := 0.0
 var camera_pitch := 4.8
 var first_person := false
@@ -215,12 +216,12 @@ func _ready() -> void:
 	player = Node3D.new()
 	add_child(player)
 	player.position = Vector3(-4,0,0)
-	custom_player(player)
+	person(player)
 	build_personal_car()
 	for i in range(10):
 		var n := Node3D.new()
 		add_child(n)
-		person(n,colors[i%4])
+		person(n)
 		walkers.append(n)
 		n.rotation.y = PI if i%2==0 else 0.0
 	for i in range(4):
@@ -268,29 +269,43 @@ func rounded(pos: Vector3, scale_v: Vector3, tint: Color, parent: Node3D) -> Mes
 	m.position = pos
 	m.scale = scale_v
 	return m
-func person(n: Node3D,c: Color) -> void:
-	rounded(Vector3(0,0.91,0),Vector3(0.52,0.68,0.32),c,n)
-	rounded(Vector3(0,1.43,0),Vector3(0.34,0.40,0.34),Color("c99572"),n)
-	rounded(Vector3(0,1.57,0.035),Vector3(0.35,0.22,0.34),Color("40312c"),n)
-	for i in range(2):
-		var side := -1.0 if i == 0 else 1.0
-		var leg := Node3D.new()
-		leg.name = "Leg"+str(i)
-		n.add_child(leg)
-		leg.position = Vector3(side*0.13,0.63,0)
-		rounded(Vector3(0,-0.26,0),Vector3(0.22,0.57,0.23),Color("34465d"),leg)
-		cube(Vector3(0,-0.55,-0.06),Vector3(0.23,0.14,0.36),Color("26333d"),leg)
-		var arm := Node3D.new()
-		arm.name = "Arm"+str(i)
-		n.add_child(arm)
-		arm.position = Vector3(side*0.31,1.12,0)
-		rounded(Vector3(0,-0.13,0),Vector3(0.18,0.33,0.19),c,arm)
-		rounded(Vector3(0,-0.34,0),Vector3(0.15,0.28,0.16),Color("c99572"),arm)
-func animate_person(n: Node3D, moving: bool, phase: float) -> void:
-	for i in range(2):
-		var swing := sin(phase + i*PI)*0.48 if moving else 0.0
-		n.get_node("Leg"+str(i)).rotation.x = swing
-		n.get_node("Arm"+str(i)).rotation.x = -swing
+const RESIDENT := preload("res://assets/quaternius/resident.gltf")
+const BRICK := preload("res://assets/quaternius/brick.gltf")
+const TOWER := preload("res://assets/quaternius/tower.gltf")
+
+func person(n: Node3D) -> void:
+	var model := RESIDENT.instantiate() as Node3D
+	model.name = "Resident"
+	model.rotation.y = PI
+	model.position.y = 0.08
+	n.add_child(model)
+	var animator := model.get_node("AnimationPlayer") as AnimationPlayer
+	animator.play("Idle")
+	n.visibility_changed.connect(func(): animator.active = n.is_visible_in_tree())
+
+func animate_person(n: Node3D, moving: bool) -> void:
+	var animator := n.get_node("Resident/AnimationPlayer") as AnimationPlayer
+	var clip := "Walk" if moving else "Idle"
+	if animator.current_animation != clip:
+		animator.play(clip,0.16)
+		animator.speed_scale = 1.65 if moving and n == player else 1.0
+
+func downtown_building(p: Vector3, tall: bool) -> void:
+	var building := (TOWER if tall else BRICK).instantiate() as Node3D
+	var facade := building.get_child(0) as MeshInstance3D
+	var bounds := facade.get_aabb()
+	# Center the off-axis kit pivot on the existing collision lot.
+	facade.position = -bounds.get_center()
+	facade.position.y = -bounds.position.y
+	if p.x == -7 and absf(p.z) < 12:
+		building.scale = Vector3(5.0/bounds.size.x,0.43,7.0/bounds.size.z)
+		building.rotation.y = 0.0 if p.z < 0 else PI
+	else:
+		building.scale = Vector3(7.0/bounds.size.x,0.43,5.0/bounds.size.z)
+		building.rotation.y = PI/2 if p.x < 0 else -PI/2
+	building.position = p
+	world.add_child(building)
+
 func make_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -386,6 +401,15 @@ func add_button(t: String, cb: Callable) -> Button:
 	panel.add_child(b)
 	b.pressed.connect(cb)
 	return b
+func clear_boutique_route() -> bool:
+	if interior or driving or absf(player.position.x + 4.0) > 1.0: return false
+	if player.position.z < -6.0 or player.position.z > 20.0: return false
+	var start := Vector2(player.position.x,player.position.z)
+	var door := Vector2(boutique_door().x,boutique_door().z)
+	for obstacle in obstacles:
+		if obstacle.intersects(Rect2(start,door-start).abs().grow(0.01)): return false
+	return true
+
 func boutique_door() -> Vector3:
 	return sites[1] + Vector3(4,0,0)
 
@@ -413,6 +437,13 @@ func _process(dt: float) -> void:
 	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.32 if night else 0.40,minf(dt,1.0))
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
+	if guiding:
+		if v.length() > 0.1 or driving or interior or nearest() == 1:
+			guiding = false
+			walk_velocity = Vector3.ZERO
+		else:
+			move = (boutique_door()-player.position).normalized()
+			v = Vector2.UP
 	var target_velocity := move.limit_length(1)*(13.0 if driving else 3.2)
 	walk_velocity = walk_velocity.lerp(target_velocity,minf(dt*12.0,1.0))
 	var previous_position := player.position
@@ -443,7 +474,7 @@ func _process(dt: float) -> void:
 			foot_audio.play()
 	if v.length() > 0.1:
 		player.rotation.y = atan2(-move.x,-move.z)
-	animate_person(player,v.length()>0.1 and not driving,clock*11.0)
+	animate_person(player,v.length()>0.1 and not driving)
 	if driving:
 		personal_car.position = player.position
 		personal_car.rotation.y = player.rotation.y
@@ -479,8 +510,8 @@ func _process(dt: float) -> void:
 	for i in range(walkers.size()):
 		walkers[i].position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*(0.8+i*0.03)+i*36,372)-192)
 	for i in range(walkers.size()):
-		walkers[i].visible = not interior and walkers[i].position.distance_to(player.position)<55.0
-		if walkers[i].visible: animate_person(walkers[i],true,clock*7.0+i)
+		walkers[i].visible = not interior and walkers[i].position.distance_squared_to(player.position) < (625.0 if graphics_mode == 0 else 3025.0)
+		if walkers[i].visible: animate_person(walkers[i],true)
 	for i in range(cars.size()):
 		var car := cars[i]
 		var target := Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*(3.0 if i%2==0 else -3.0)+i*90,372)-192)
@@ -498,7 +529,7 @@ func _process(dt: float) -> void:
 		if moving:
 			shop_customer.position = shop_customer.position.move_toward(destination,dt*1.8)
 			shop_customer.rotation.y = atan2(-delta.x,-delta.z)
-		animate_person(shop_customer,moving,clock*9)
+		animate_person(shop_customer,moving)
 		customer_ready = customer_wait<=0.0 and not moving
 		shop_employee.visible = local_staff[active_local] if active_local>=0 else staff
 		upgrade_display.visible = active_local<0 and int(shop_levels[city])>0
@@ -534,6 +565,9 @@ func _process(dt: float) -> void:
 			var arrow := ["↑","↗","→","↘","↓","↙","←","↖"][posmod(roundi(atan2(local.x,-local.z)*4.0/PI),8)] as String
 			action.text = "%s Boutique %d m" % [arrow,ceili(offset.length())]
 	action.disabled = idx<0 or driving
+	if idx < 0 and (guiding or clear_boutique_route()):
+		action.text = "Stop walking" if guiding else "Walk to boutique"
+		action.disabled = false
 func interact() -> void:
 	if driving:
 		notice.text = "Exit your car first."
@@ -564,6 +598,11 @@ func interact() -> void:
 	var local_idx := nearby_local_branch()
 	if local_idx >= 0:
 		manage_local_branch(local_idx)
+		return
+	if nearest() < 0 and (guiding or clear_boutique_route()):
+		guiding = not guiding
+		walk_velocity = Vector3.ZERO
+		if guiding: yaw = PI
 		return
 	match nearest():
 		0:
@@ -678,7 +717,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V9.0-beta.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V9.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -733,6 +772,7 @@ func load_game() -> void:
 		player.show()
 		decorate_city()
 func open_menu() -> void:
+	guiding = false
 	direction = Vector2.ZERO
 	stick_id = -1
 	knob.position = Vector2(48,48)
@@ -765,6 +805,8 @@ func menu_action(id: int) -> void:
 				return
 			if not driving and (interior or (owned and nearest()==1)):
 				interior=not interior
+				yaw = 0.0
+				head_yaw = yaw
 				world.visible=not interior
 				room.visible=interior
 				for n in walkers+cars: n.visible=not interior
@@ -1048,6 +1090,9 @@ func build_oceanfront() -> void:
 				if p.distance_to(site)<8.0: skip = true
 			if skip: continue
 			obstacles.append(Rect2(p.x-2.8,p.z-3.8,5.6,7.6))
+			if (i+int(x))%3 == 0 or (x == -7 and absf(p.z) < 12):
+				downtown_building(p,i%2 == 0)
+				continue
 			var h := float(3+(i*7+int(x+25))%9)
 			if x==15: h += 5
 			cube(p+Vector3(0,h/2,0),Vector3(5,h,7),colors[i%4].lerp(Color("ddd5c8"),0.65))
@@ -1294,69 +1339,6 @@ func surface_texture(kind: String) -> Texture2D:
 	surface_textures[kind] = tex
 	return tex
 
-func avatar_shape(p: Vector3, dimensions: Vector3, tint: Color, parent: Node3D) -> MeshInstance3D:
-	var m := rounded(p,dimensions,tint,parent)
-	var mesh := m.mesh as SphereMesh
-	mesh.radial_segments = 24
-	mesh.rings = 12
-	return m
-
-func custom_player(n: Node3D) -> void:
-	var skin := Color("b98968")
-	var navy := Color("253449")
-	var hoodie := Color("35383e")
-	var pants := Color("292c30")
-	var hair := Color("201e1e")
-	avatar_shape(Vector3(0,0.99,0),Vector3(0.49,0.66,0.29),navy,n)
-	avatar_shape(Vector3(0,1.02,-0.135),Vector3(0.25,0.55,0.09),hoodie,n)
-	avatar_shape(Vector3(0,1.26,0.10),Vector3(0.34,0.23,0.24),hoodie,n)
-	avatar_shape(Vector3(0,1.30,0),Vector3(0.14,0.19,0.14),skin,n)
-	avatar_shape(Vector3(0,1.48,0),Vector3(0.285,0.36,0.285),skin,n)
-	avatar_shape(Vector3(0,1.40,-0.018),Vector3(0.235,0.19,0.245),skin,n)
-	avatar_shape(Vector3(0,1.60,0.026),Vector3(0.30,0.17,0.29),hair,n)
-	for i in range(7):
-		var x := -0.12+i*0.04
-		var tuft := avatar_shape(Vector3(x,1.66+sin(float(i)*0.7)*0.015,-0.045),Vector3(0.075,0.085,0.17),hair.lightened(float(i%3)*0.025),n)
-		tuft.rotation.z = -0.25
-	for side in [-1,1]:
-		var x := float(side)*0.071
-		avatar_shape(Vector3(side*0.14,1.47,0.005),Vector3(0.052,0.09,0.055),skin,n)
-		avatar_shape(Vector3(x,1.505,-0.135),Vector3(0.062,0.027,0.025),Color("ded4c6"),n)
-		avatar_shape(Vector3(x,1.505,-0.149),Vector3(0.027,0.027,0.012),Color("342921"),n)
-		cube(Vector3(x,1.54,-0.14),Vector3(0.068,0.011,0.013),hair,n)
-		for y in [1.475,1.535]:
-			cube(Vector3(x,y,-0.153),Vector3(0.126,0.008,0.01),Color("424347"),n)
-		for edge in [-1,1]:
-			cube(Vector3(x+edge*0.059,1.505,-0.153),Vector3(0.008,0.06,0.01),Color("424347"),n)
-		cube(Vector3(side*0.135,1.52,-0.055),Vector3(0.009,0.009,0.18),Color("424347"),n)
-		cube(Vector3(side*0.045,1.13,-0.185),Vector3(0.008,0.19,0.008),Color("b6b4ad"),n)
-		var pocket := cube(Vector3(side*0.16,0.88,-0.136),Vector3(0.105,0.012,0.012),navy.lightened(0.15),n)
-		pocket.rotation.z = side*0.32
-	cube(Vector3(0,1.52,-0.16),Vector3(0.027,0.009,0.012),Color("424347"),n)
-	avatar_shape(Vector3(0,1.46,-0.151),Vector3(0.045,0.071,0.064),skin,n)
-	avatar_shape(Vector3(0,1.409,-0.135),Vector3(0.063,0.018,0.02),Color("86594d"),n)
-	cube(Vector3(0,0.97,-0.184),Vector3(0.009,0.36,0.009),Color("777b80"),n)
-	for i in range(2):
-		var side := -1.0 if i==0 else 1.0
-		var leg := Node3D.new()
-		leg.name = "Leg"+str(i)
-		n.add_child(leg)
-		leg.position = Vector3(side*0.115,0.67,0)
-		avatar_shape(Vector3(0,-0.15,0),Vector3(0.21,0.36,0.22),pants,leg)
-		avatar_shape(Vector3(0,-0.40,0),Vector3(0.18,0.36,0.19),pants,leg)
-		cube(Vector3(side*0.085,-0.18,0),Vector3(0.05,0.16,0.15),Color("383b40"),leg)
-		avatar_shape(Vector3(0,-0.57,-0.065),Vector3(0.20,0.15,0.32),Color("eeeae3"),leg)
-		cube(Vector3(0,-0.625,-0.065),Vector3(0.19,0.035,0.29),Color("c6c7c5"),leg)
-		for j in range(3):
-			cube(Vector3(0,-0.50,-0.10+j*0.035),Vector3(0.10,0.009,0.012),Color("b7b9bb"),leg)
-		var arm := Node3D.new()
-		arm.name = "Arm"+str(i)
-		n.add_child(arm)
-		arm.position = Vector3(side*0.27,1.17,0)
-		avatar_shape(Vector3(0,-0.13,0),Vector3(0.18,0.32,0.18),navy,arm)
-		avatar_shape(Vector3(0,-0.34,-0.015),Vector3(0.15,0.27,0.16),navy,arm)
-		avatar_shape(Vector3(0,-0.48,-0.015),Vector3(0.115,0.15,0.12),skin,arm)
-
 func export_save() -> void:
 	save_game()
 	var data := FileAccess.get_file_as_string("user://empire.json")
@@ -1451,11 +1433,11 @@ func build_shop_details() -> void:
 	cube(Vector3(0,0.02,4.6),Vector3(2.2,0.04,1.2),Color("648e88"),room)
 	shop_customer = Node3D.new()
 	room.add_child(shop_customer)
-	person(shop_customer,Color("b78c71"))
+	person(shop_customer)
 	shop_customer.position = Vector3(0,0,0)
 	shop_employee = Node3D.new()
 	room.add_child(shop_employee)
-	person(shop_employee,Color("253449"))
+	person(shop_employee)
 	shop_employee.position = Vector3(4,0,4.1)
 	shop_employee.hide()
 	upgrade_display = Node3D.new()
