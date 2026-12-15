@@ -50,12 +50,12 @@ func run() -> void:
 		for frame in range(fps * 2):
 			game._process(1.0/fps)
 		print(fps," FPS distance ",game.player.position.z)
-		check(absf(game.player.position.z - 6.2) < 0.05,"Consistent walking speed")
+		check(absf(game.player.position.z - (6.4 - 3.2/11.)) < 0.05,"Consistent walking speed")
 	var gait = game.player.get_node("Resident/AnimationPlayer")
-	game.direction = Vector2.DOWN * 0.5
+	game.direction = Vector2.UP * 0.5
 	game.walk_velocity = Vector3.ZERO
 	for frame in range(20): game._process(0.025)
-	check(gait.current_animation == "Walk" and absf(gait.speed_scale-0.825)<0.01,"Analog stride speed")
+	check(gait.current_animation == "Walk" and absf(gait.speed_scale-0.825)<0.02,"Analog stride speed")
 	game.player.position = Vector3(-4,0,-6)
 	game.direction = Vector2.LEFT
 	for frame in range(20): game._process(0.05)

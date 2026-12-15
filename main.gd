@@ -96,6 +96,7 @@ var first_person := false
 var head_pitch := 0.0
 var head_yaw := 0.0
 var head_tilt := 0.0
+var motion:=preload("res://motion.gd").new()
 var walk_velocity := Vector3.ZERO
 var stride_phase := 0.0
 var step_timer := 0.0
@@ -970,37 +971,20 @@ func _process(dt: float) -> void:
 			walk_velocity = Vector3.ZERO
 		else:
 			move = guide_move(dt)
-	var target_velocity := drive_input(v,minf(dt,0.1)) if driving else move.limit_length(1)*3.2
-	if shore.riding: target_velocity=Vector3(0,0,clampf(v.y,-1,1)*6)
-	if shore.stage!=shore.READY and move.length()>.12: shore.reset_cast()
-	if shore.seated: target_velocity=Vector3.ZERO
-	var previous_position := player.position
-	# Integrate acceleration over elapsed time. Split slow frames for collisions.
-	var remaining := minf(dt,0.2)
-	var response := 12.0 if driving else (26.0 if move.is_zero_approx() else 16.0)
-	while remaining > 0.0:
-		var step := minf(remaining,0.04)
-		var blend := 1.0-exp(-response*step)
-		var displacement := target_velocity*step + (walk_velocity-target_velocity)*(blend/response)
-		walk_velocity = walk_velocity.lerp(target_velocity,blend)
-		move_player_step(player.position+displacement)
-		remaining -= step
-	var distance_walked := previous_position.distance_to(player.position)
+	var travel:=motion.integrate(self,move,v,dt)
+	var distance_walked:=Vector2(travel.x,travel.z).length()
 	life.exert(distance_walked,dt)
 	player.get_node("Contact").position.y = 0.035 if interior else 0.165
 	if guiding: blocked_seconds = blocked_seconds+dt if distance_walked<0.001 else 0.0
 	stride_phase += distance_walked*9.0
 	sound.mix_world(self,dt,night)
-	if not driving and not shore.riding and distance_walked>0.002:
+	if not driving and not shore.riding and motion.height==0 and distance_walked>0.002:
 		step_timer += distance_walked
 		if step_timer>=0.65:
 			step_timer = 0.0
 			sound.step(self)
 			beach.print_step()
-	var travel := player.position-previous_position
-	var speed := distance_walked/maxf(dt,0.001)
-	if not driving and speed > 0.12:
-		player.rotation.y = rotate_toward(player.rotation.y,atan2(-travel.x,-travel.z),dt*(10. if speed>2.4 else 8.))
+	var speed:=motion.speed
 	if shore.seated:
 		var sitting := player.get_node("Resident/AnimationPlayer") as AnimationPlayer
 		if sitting.current_animation!="Sitting_Idle": sitting.play("Sitting_Idle",.15)
@@ -1010,7 +994,7 @@ func _process(dt: float) -> void:
 		if rider.current_animation!="Driving": rider.play("Driving")
 		player.get_node("Resident").position.y=0.36
 	else:
-		player.get_node("Resident").position.y=0.08
+		player.get_node("Resident").position.y=0.08+motion.height+motion.ground_offset
 		animate_person(player,speed > 0.12 and not driving,speed)
 	if driving:
 		if distance_walked<0.001 and absf(road_speed)>0.8: road_speed=0.0
@@ -1634,6 +1618,9 @@ func _input(event: InputEvent) -> void:
 		hud.get_parent().get_parent().show()
 		get_viewport().set_input_as_handled()
 		return
+	if not phone.visible and event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_SPACE: motion.jump(self)
+		if event.keycode==KEY_C and motion.on_foot(self): motion.crouch=not motion.crouch
 	if event.is_action_pressed("ui_cancel"):
 		if phone.visible: close_phone()
 		else: open_menu()
