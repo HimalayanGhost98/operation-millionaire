@@ -157,6 +157,8 @@ func shops(side:int):
 	for i in 6:
 		box(Vector3(30.84,1.7,center-3.5+1.4*i),Vector3(.13,1.1,.13),WHITE)
 	box(Vector3(36,3.48,edge),Vector3(3.7,.45,.12),Color("165675"))
+	for handle in [-.12,.12]:
+		box(Vector3(36.07+handle,2.24,edge-side*.031),Vector3(.05,.46,.045),Color("83edc7"))
 	label(Vector3(36,3.48,edge-side*.08),"BAIT  &  TACKLE" if side<0 else "OCEAN GRILL",3.26,0 if side<0 else PI)
 func level(x:float)->float:
 	if x<22.35: return 0.

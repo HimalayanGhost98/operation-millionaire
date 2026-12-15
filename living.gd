@@ -1,7 +1,7 @@
 extends RefCounted
 
 # One furnished room exists at a time. Coordinates are local to the V10 shop camera.
-const PLACES = ["Market","Grocer","Apartment","Outfitters","Café","Grill","Hotel","Bank","Motors"]
+const PLACES = ["Market","Grocer","Apartment","Outfitters","Café","Grill","Hotel","Bank","Motors","Pier Tackle","Ocean Grill","T-Shirt Factory"]
 const SITES = [0,2,3,6,7,9,12]
 var doors := []
 var inside := -1
@@ -14,7 +14,13 @@ var g
 func setup(game):
 	g=game
 	for i in PLACES.size():
+		if i in [9,10]:
+			doors.append(Vector3(36.,1.2,22.4 if i==9 else 25.6))
+			g.destinations.append(doors.back())
+			g.nav_names.append(PLACES[i])
+			continue
 		var p: Vector3 = (g.sites+g.extra_sites)[SITES[i]] if i<7 else Vector3(-25,0,54-(i-7)*12)
+		if i==11: p=g.extra_sites[4]
 		var side := -signf(p.x)
 		var door := p+Vector3(side*2.66,0,0)
 		doors.append(p+Vector3(side*4,0,0))
@@ -36,7 +42,7 @@ func restore(data):
 func nearby():
 	if g.city!=0: return -1
 	for i in doors.size():
-		if doors[i].distance_squared_to(g.player.position)<3.24: return i
+		if doors[i].distance_squared_to(g.player.position)<(1.62 if i in [9,10] else 3.24): return i
 	return -1
 
 func fixture(x,z,w,d,h,color):
@@ -46,7 +52,7 @@ func fixture(x,z,w,d,h,color):
 func build_room():
 	hall=Node3D.new()
 	g.add_child(hall)
-	var accent := Color(["25595d","395880","945849","674762","3c6653","934435","354461","1e5266","343949"][inside])
+	var accent := Color(["25595d","395880","945849","674762","3c6653","934435","354461","1e5266","343949","155378","216568","b65a40"][inside])
 	if inside==2 and state.paint: accent=Color("147c86")
 	var ivory := Color("f6eada")
 	var wood := Color("996548")
@@ -106,7 +112,27 @@ func build_room():
 			hall.add_child(car)
 			car.position=Vector3(x,0,0)
 			bounds.append(Rect2(x-1.3,-2.4,2.6,4.8))
-		elif inside in [0,1,3]:
+		elif inside==9:
+			fixture(x,-2,2.44,1,.58,wood)
+			for j in 6:
+				var pole=Vector3(x-.96+j*.38,1.72,-2)
+				g.cube(pole,Vector3(.04,2.31,.04),Color("223342"),hall)
+				g.cube(pole+Vector3.DOWN*.76,Vector3(.071,.41,.071),Color("e6b354"),hall)
+				g.rounded(pole+Vector3(0,-.53,.09),Vector3(.18,.18,.15),ivory,hall)
+			for j in 4:
+				g.cube(Vector3(x-.8+j*.49,.66,-1.63),Vector3(.41,.14,.21),Color("ef6d3c") if j%2 else Color("84bdc8"),hall)
+		elif inside in [3,11]:
+			fixture(x,-2,2.8,.85,.15,wood)
+			for end in [-1.28,1.28]: g.cube(Vector3(x+end,1,-2),Vector3(.055,1.98,.055),ivory,hall)
+			g.cube(Vector3(x,1.94,-2),Vector3(2.65,.06,.055),ivory,hall)
+			for j in 3:
+				var c=[Color("58b4bf"),Color("faf1e0"),Color("ed8f66")][j]
+				var shirt:=Vector3(x-.84+.84*j,1.4,-2)
+				g.cube(shirt,Vector3(.52,.72,.16),c,hall)
+				g.cube(shirt+Vector3.UP*.423,Vector3(.025,.181,.025),ivory,hall)
+				for sleeve in [-1,1]:
+					g.cube(shirt+Vector3(.3*sleeve,.21,0),Vector3(.186,.255,.16),c,hall).rotation.z=sleeve*.48
+		elif inside in [0,1]:
 			for row in 3:
 				var y:=.45+row*.52
 				g.cube(Vector3(x,y,-2),Vector3(2.6,.09,.9),wood,hall)
@@ -115,6 +141,11 @@ func build_room():
 			bounds.append(Rect2(x-1.6,-2.8,3.2,1.6))
 		else:
 			fixture(x,-1,2,1,.8,wood)
+			if inside in [4,5,10]:
+				for cover in [-.52,.52]:
+					g.rounded(Vector3(x+cover,.82,-1),Vector3(.45,.062,.45),ivory,hall)
+					g.rounded(Vector3(x+cover,.88,-1),Vector3(.29,.112,.21),Color("dd8541"),hall)
+					g.cube(Vector3(x+cover+.25,.92,-1.29),Vector3(.14,.23,.14),Color("5f9eac"),hall)
 			for z in [-2.2,.2]:
 				fixture(x,z,1.6,.74,.52,accent)
 				g.cube(Vector3(x,.78,z+signf(z+1)*.35),Vector3(1.6,.65,.11),accent,hall)
@@ -187,20 +218,26 @@ func page(name,items):
 	var message=conversation(name,items)
 	if message!="": return message
 	if name=="Café" and state.delivery: items["Deliver parcel"]=deliver
+	if name=="Oceanfront":
+		for i in range(9,12): items[PLACES[i]]=route.bind(11+i)
+		return "Walk to the door, then use the register inside."
 	if name=="Explore":
 		if g.city!=0: return "Return to Virginia Beach to visit these venues."
-		for i in PLACES.size(): items[PLACES[i]]=route.bind(11+i)
+		for i in 9: items[PLACES[i]]=route.bind(11+i)
+		items["Pier & apparel"]="Oceanfront"
 		return "Walk to a mint door. Use the counter inside for service."
 	if inside<0 or name!=PLACES[inside]: return ""
+	if inside==9: return g.shore.shop("Pier",items)
 	if inside==7: items["Banking"]="Bank"
 	elif inside==8: items["Showroom"]="Garage"
 	elif inside in [2,6]:
 		items["Sleep • $45" if inside==6 else "Rest until morning"]=buy.bind("Rest",45 if inside==6 else 0)
 		if inside==2: items["Change décor"]=buy.bind("Decor",0)
-	elif inside==3: items["Coastal tee • $25"]=buy.bind("Tee",25)
+	elif inside in [3,11]: items["Coastal tee • $25"]=buy.bind("Tee",25)
 	else:
 		items["Lunch • $12"]=buy.bind("Lunch",12)
 		items["Coffee • $4"]=buy.bind("Coffee",4)
+	if inside in [10,11]: items["Work shift • +$120"]=original.bind(9 if inside==10 else 8)
 	if inside==1: items["Wholesale order"]=original.bind(2)
 	elif inside in [0,3,4,5,6]: items["Work shift • +$120"]=original.bind(SITES[inside])
 	return "Cash $%d   /   Energy %d   /   Fullness %d"%[g.cash,state.energy,state.food]
@@ -210,7 +247,7 @@ func original(site):
 	g.site_action(site)
 
 func route(i):
-	g.walk_route(i)
+	g.phone_action(100+i)
 
 func buy(item,cost):
 	if g.cash<cost:
@@ -406,7 +443,7 @@ func shift_bonus():
 	return 0
 
 # Match the V10 light cycle. Financial days still close only at the player's request.
-const HOURS=[[0,24],[7,22],[0,24],[9,21],[6,18],[10,23],[0,24],[9,17],[9,20]]
+const HOURS=[[0,24],[7,22],[0,24],[9,21],[6,18],[10,23],[0,24],[9,17],[9,20],[0,24],[10,23],[9,22]]
 var phase_offset:=0.0
 
 func hour():

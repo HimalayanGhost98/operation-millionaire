@@ -752,9 +752,15 @@ func walk_route(index: int) -> void:
 		return
 	if not route_grid:
 		route_grid = AStarGrid2D.new()
-		route_grid.region = Rect2i(-30,-198,59,385)
+		route_grid.region = Rect2i(-30,-198,139,385)
 		route_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 		route_grid.update()
+		# Ocean cells stay outside the walking graph. Enter the raised deck from the ramp.
+		route_grid.fill_solid_region(Rect2i(46,-198,63,222))
+		route_grid.fill_solid_region(Rect2i(46,25,63,162))
+		for side in [-1,1]:
+			route_grid.fill_solid_region(Rect2i(25,24+side*2,21,1))
+		route_grid.fill_solid_region(Rect2i(28,23,3,1))
 		for obstacle in obstacles:
 			for x in range(ceili(obstacle.position.x),ceili(obstacle.end.x)):
 				for z in range(ceili(obstacle.position.y),ceili(obstacle.end.y)):
@@ -764,6 +770,10 @@ func walk_route(index: int) -> void:
 	var target: Vector3 = destinations[index]
 	var start := Vector2i(roundi(player.position.x),roundi(player.position.z))
 	var goal := Vector2i(roundi(target.x),roundi(target.z))
+	if index in [20,21]: goal.y=23 if index==20 else 25
+	if shore.on_pier() and player.position.x>24.35: start.y=24
+	elif start.x==46: start.x=45
+	elif start.x>=25 and absi(start.y-24)<3: start.y=21 if start.y<24 else 27
 	if not route_grid.is_in_boundsv(start):
 		notice.text="Return to the boardwalk to start directions."
 		return
@@ -1118,6 +1128,10 @@ func _process(dt: float) -> void:
 		action.text="Stop walking"
 		action.disabled=false
 		return
+	if shore.on_pier() and life.nearby() in [9,10]:
+		action.text=life.prompt()
+		action.disabled=false
+		return
 	if life.collectible()>=0 and not shore.riding:
 		action.text="Collect postcard"
 		action.disabled=false
@@ -1149,6 +1163,9 @@ func _process(dt: float) -> void:
 func context_action() -> void:
 	if touring:
 		menu_action(5)
+		return
+	if not guiding and shore.on_pier() and life.nearby() in [9,10]:
+		life.use()
 		return
 	if not driving and not guiding and not shore.riding and life.collectible()>=0:
 		life.collect(life.collectible())
@@ -1854,7 +1871,7 @@ func street_details() -> void:
 			pot.position = tree_pos
 			pot.scale = Vector3.ONE*0.44
 			build_coastal_palm(tree_pos)
-			var p := Vector3(25,0,z-5)
+			var p := Vector3(25,0,z-5 if z!=36 else 34)
 			build_coastal_palm(p)
 			cube(Vector3(21,0.45,z-4),Vector3(1.7,0.16,0.55),Color("987655"))
 			for x in [20.4,21.6]:
@@ -3046,7 +3063,8 @@ func apply_graphics() -> void:
 	camera.far = 130.0
 	for mesh in world.get_children():
 		if mesh is GeometryInstance3D and mesh.visibility_range_end in [0.0,48.5,78.5,110.5]:
-			if mesh==water or mesh is MultiMeshInstance3D or (mesh is MeshInstance3D and mesh.mesh is ArrayMesh): continue
+			if mesh==water or mesh is MultiMeshInstance3D and absf(mesh.position.x)>22.: continue
+			if mesh is MeshInstance3D and mesh.get_aabb().size.length()>22.: continue
 			mesh.visibility_range_end=view_limit+.5
 	update_blocks()
 	get_viewport().scaling_3d_scale = 0.75 if graphics_mode == 0 else 1.0
