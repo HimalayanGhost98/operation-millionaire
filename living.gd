@@ -7,7 +7,7 @@ var doors := []
 var inside := -1
 var hall: Node3D
 var bounds := []
-const DEFAULTS := {"regulars":0,"partner":0,"win":0,"daily_fish":0,"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
+const DEFAULTS := {"drag":0,"master":0,"regulars":0,"partner":0,"win":0,"daily_fish":0,"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
 var state:=DEFAULTS.duplicate()
 var g
 

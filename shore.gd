@@ -57,6 +57,7 @@ func seat():
 	return null
 
 func prompt():
+	if stage!=READY: return fish_prompt()
 	if seated: return "Stand up"
 	if riding: return "Return bike"
 	if g.city!=0: return ""
@@ -71,7 +72,7 @@ func stop():
 	g.walk_velocity=Vector3.ZERO
 
 func use():
-	if on_pier() and not riding and seat()==null and not seated:
+	if stage!=READY or (on_pier() and not riding and seat()==null and not seated):
 		fish()
 		return
 	if riding: stop()
@@ -92,11 +93,16 @@ func use():
 		g.notice.text="Use up and down to ride the cycle lane."
 	else: g.notice.text="Bike hire costs $6."
 
-enum {READY, WAIT, BITE, REEL}
+enum {READY, WAIT, BITE, REEL, LANDED}
 var stage:=READY
 var timer:=0.0
 var pulls:=0
-var rod: Node3D
+const Rig:=preload("res://fishing_rig.gd")
+var rig:=Rig.new()
+var finn:=Rig.new()
+var last_fish:=0
+var tension:=0.
+var splash:=false
 var angler: Node3D
 const SPECIES=["Spot","Croaker","Flounder","Bluefish","Red drum","Striped bass"]
 
@@ -106,23 +112,35 @@ func pier_build():
 	g.world.add_child(angler)
 	angler.position=Vector3(50,g.pier.level(50),22.99)
 	g.person(angler)
-	rod=g.cube(Vector3(.35,1.4,-1),Vector3(.038,.038,2.2),Color("ffaa42"),g.player)
-	rod.rotation.x=.45
-	rod.hide()
+	rig.build(g,g.player)
+	finn.build(g,angler)
+	finn.begin()
+	finn.t=3
 
 func on_pier():
 	return g.city==0 and not g.interior and not g.driving and g.player.position.x>=24 and g.player.position.y>1. and absf(g.player.position.z-24)<g.pier.width(g.player.position.x)
 
 func fishing_tick(dt):
-	angler.visible=not g.interior and angler.position.distance_squared_to(g.player.position)<1000
+	angler.visible=not g.interior and angler.position.distance_squared_to(g.player.position)<576
+	finn.gear.visible=angler.visible
+	if angler.visible: finn.update(dt)
 	if stage==READY: return
 	timer-=dt
-	if not on_pier() or g.player.position.x<46 or g.guiding:
+	tension=maxf(0,tension-dt*.53)
+	if not on_pier() or g.player.position.x<46 or g.guiding or rig.cast_origin.distance_to(g.player.position)>.35:
 		reset_cast()
-	elif timer<=0:
+		return
+	var air:=minf(dt,.18)
+	rig.update(air)
+	if not splash and rig.t>=1.1:
+		splash=true
+		g.sound.play(g.sound.SPLASH)
+	if stage==LANDED: return
+	if timer<=0:
 		if stage==WAIT:
 			stage=BITE
 			timer=3
+			rig.pulse=.81
 			g.sound.play(g.sound.SPLASH)
 		else:
 			reset_cast()
@@ -130,12 +148,14 @@ func fishing_tick(dt):
 
 func reset_cast():
 	stage=READY
-	rod.hide()
+	rig.hide()
+	tension=0
 
 func fish_prompt():
-	if stage==WAIT: return "Wait for bite…"
+	if stage==WAIT: return "Casting…" if rig.t<1.1 else "Watch the float"
 	if stage==BITE: return "Hook now!"
-	if stage==REEL: return "Reel • %d left"%pulls
+	if stage==REEL: return ("Ease off" if tension>.61 else "Reel ×%d"%pulls)+" • %d%%"%roundi(100*tension)
+	if stage==LANDED: return "Keep or sell"
 	if g.player.position.x<46 or not prepared(): return "Tackle shop"
 	return "Cast line"
 
@@ -152,30 +172,56 @@ func fish():
 			g.life.state.bait-=1
 			g.save_game()
 			stage=WAIT
-			timer=randf_range(2,5)
-			g.player.rotation.y=0
-			rod.show()
-			g.sound.play(g.sound.SPLASH)
+			splash=false
+			timer=randf_range(3.1,5.0)
+			g.walk_velocity=Vector3.ZERO
+			g.player.rotation.y=PI if g.player.position.z>24.0 else 0.
+			g.yaw=g.player.rotation.y-.48
+			g.head_pitch=-.43
+			rig.begin()
 		BITE:
 			stage=REEL
-			timer=5
+			timer=7
 			pulls=3
+			rig.pulse=1
+			tension=.16
 		REEL:
-			pulls-=1
-			rod.rotation.x=.45+pulls*.14
-			if pulls==0:
+			tension+=.31 if g.life.state.drag else .43
+			if tension>1:
 				reset_cast()
-				var s=g.life.state
-				var species:=randi_range(0,1) if randf()>.25 else 2+int((g.day-1)/30.0)%4
-				s.caught+=1
-				s.daily_fish+=1
-				g.life.record(SPECIES[species])
-				s.cooler+=1
-				s.value+=12 if species<2 else 35
-				s.species|=1<<species
-				g.sound.play(g.sound.SPLASH)
-				g.save_game()
-				g.show_phone(SPECIES[species])
+				g.notice.text="Line snapped. Pause between pulls to release tension."
+				return
+			pulls-=1
+			rig.pulse=1
+			rig.advance+=1.08
+			if pulls==0: land()
+		LANDED:
+			reset_cast()
+			g.show_phone(SPECIES[last_fish])
+
+func land():
+	stage=LANDED
+	var s=g.life.state
+	var hour:int=g.life.hour()
+	var rare:=.32 if hour in [5,6,7,17,18,19] else .21
+	if g.market_event==2: rare*=.66
+	var seasonal:=[5,2,3,4]
+	last_fish=randi_range(0,1) if randf()>rare else seasonal[int((g.day-1)/30.0)%4]
+	rig.lift(last_fish)
+	s.caught+=1
+	s.daily_fish+=1
+	s.cooler+=1
+	s.value+=12 if last_fish<2 else 35
+	s.species|=1<<last_fish
+	g.life.record(SPECIES[last_fish])
+	g.sound.play(g.sound.SPLASH)
+	g.notice.text="Landed a "+SPECIES[last_fish]+" • Stored in cooler"
+	if s.species==63 and not s.master:
+		s.master=1
+		g.reputation=mini(50,g.reputation+5)
+		g.notice.text="All six species • Master angler • +5 reputation"
+	g.refresh()
+	g.save_game()
 
 func shop(name,items):
 	var s=g.life.state
@@ -189,11 +235,12 @@ func shop(name,items):
 		if s.pass_day!=g.day: items["Day pass • $10"]=gear.bind("pass_day",10)
 		if not s.rod and s.rental!=g.day: items["Rent rod • $5"]=gear.bind("rental",5)
 		if not s.rod: items["Buy rod • $35"]=gear.bind("rod",35)
+		if s.rod and not s.drag: items["Reel upgrade • $25"]=gear.bind("drag",25)
 		items["5 bait • $5"]=gear.bind("bait",5)
 		items["Ask Finn"]=g.life.talk.bind(16)
 	else: items["Walk to pier"]=g.life.route.bind(5)
 	if s.cooler: items["Sell cooler • $%d"%s.value]=sell
-	return "Bait %d  •  Kept %d  •  Cash $%d  •  Challenge %d/3 for $45\nGet a pass, rod and bait on the deck. Cast over deep water past the sand."%[s.bait,s.cooler,g.cash,mini(3,s.daily_fish)]
+	return "Bait %d  •  Kept %d  •  Cash $%d  •  Challenge %d/3 for $45\nGet a pass, rod and bait on the deck. Cast past the sand. Space pulls to stay below 100%%."%[s.bait,s.cooler,g.cash,mini(3,s.daily_fish)]
 
 func gear(key,cost):
 	if not on_pier(): return
@@ -202,7 +249,7 @@ func gear(key,cost):
 		return
 	g.cash-=cost
 	g.life.state[key]=g.life.state.bait+5 if key=="bait" else g.day
-	if key=="rod": g.life.state.rod=1
+	if key in ["rod","drag"]: g.life.state[key]=1
 	g.refresh()
 	g.save_game()
 	g.show_phone("Pier")

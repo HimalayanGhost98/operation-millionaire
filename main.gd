@@ -938,6 +938,7 @@ func _process(dt: float) -> void:
 			move = guide_move(dt)
 	var target_velocity := drive_input(v,minf(dt,0.1)) if driving else move.limit_length(1)*3.2
 	if shore.riding: target_velocity=Vector3(0,0,clampf(v.y,-1,1)*6)
+	if shore.stage!=shore.READY and move.length()>.12: shore.reset_cast()
 	if shore.seated: target_velocity=Vector3.ZERO
 	var previous_position := player.position
 	# Integrate acceleration over elapsed time. Split slow frames for collisions.
@@ -1011,6 +1012,9 @@ func _process(dt: float) -> void:
 		if shore.on_pier() and not driving:
 			var tilt:=smoothstep(4.8,12.,camera_pitch)
 			desired=player.position+Vector3(0,lerpf(3.5,7.,tilt),lerpf(4.6,.22,tilt)).rotated(Vector3.UP,yaw)*zoom
+		if shore.stage!=shore.READY:
+			var offset:=Vector3(0,4.9,2.95) if shore.stage!=shore.LANDED else Vector3(0,2.42,1.65)
+			desired=player.position+offset.rotated(Vector3.UP,yaw)*zoom
 		if interior:
 			desired = player.position+Vector3(0,4.7,4.2).rotated(Vector3.UP,yaw)
 		else:
@@ -1021,7 +1025,11 @@ func _process(dt: float) -> void:
 					desired.y = maxf(desired.y,2.4)
 					break
 		camera.position = camera.position.lerp(desired,1.0-exp(-14.0*dt))
-		camera.look_at(player.position + Vector3(0,0.8,0))
+		var focus:=player.position+Vector3(0,.8,0)
+		if shore.stage!=shore.READY:
+			focus-=player.basis.z*(.82 if shore.stage==shore.LANDED else 2.8)
+			focus.y-=.84 if shore.stage!=shore.LANDED else -.92
+		camera.look_at(focus)
 	pier.overhead.visible=not (player.position.x>26 and player.position.x<32 and camera.position.x<26 and absf(camera.position.z-24)<3.2)
 	detail_timer -= dt
 	if detail_timer<=0 and not interior:
