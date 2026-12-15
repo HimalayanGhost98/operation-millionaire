@@ -7,7 +7,7 @@ var doors := []
 var inside := -1
 var hall: Node3D
 var bounds := []
-var state := {"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
+var state := {"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
 var g
 
 func setup(game):
@@ -98,6 +98,7 @@ func build_room():
 func enter(i):
 	if g.interior or g.driving or i<0: return
 	inside=i
+	g.sound.play(g.sound.OPEN)
 	g.interior=true
 	g.world.hide()
 	build_room()
@@ -108,6 +109,7 @@ func enter(i):
 	g.notice.text="Walk to the counter • Leave via the front mat"
 
 func leave():
+	g.sound.play(g.sound.CLOSE)
 	hall.queue_free()
 	bounds.clear()
 	g.world.show()
@@ -143,6 +145,10 @@ func use():
 	return false
 
 func page(name,items):
+	if name=="Audio":
+		for bus in ["Master","Environment","Effects"]:
+			for delta in [-10,10]: items[bus+"  "+("−" if delta<0 else "+")]=volume.bind(bus,delta)
+		return "Master %d%%    /    Environment %d%%    /    Effects %d%%"%[state.Master,state.Environment,state.Effects]
 	var message=conversation(name,items)
 	if message!="": return message
 	if name=="Café" and state.delivery: items["Deliver parcel"]=deliver
@@ -273,3 +279,9 @@ func deliver():
 	g.refresh()
 	g.save_game()
 	g.notice.text="Parcel delivered • +$65"
+
+func volume(bus,delta):
+	state[bus]=clampi(state[bus]+delta,0,100)
+	g.sound.apply(state)
+	g.save_game()
+	g.show_phone("Audio")

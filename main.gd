@@ -99,7 +99,8 @@ var walk_velocity := Vector3.ZERO
 var stride_phase := 0.0
 var step_timer := 0.0
 var foot_audio: AudioStreamPlayer
-var coast_audio: AudioStreamPlayer
+var sound := preload("res://coast_audio.gd").new()
+var coast_audio: AudioStreamPlayer3D
 var smooth_pitch := 0.0
 var map_zoom := 1.4
 var camera_touches := {}
@@ -213,7 +214,9 @@ func _ready() -> void:
 	world = Node3D.new()
 	add_child(world)
 	build_oceanfront()
-	setup_environment_audio()
+	sound.setup(self)
+	engine.bus="Effects"
+	traffic_audio.bus="Environment"
 	engine.stream = engine_sound()
 	add_child(engine)
 	add_child(traffic_audio)
@@ -278,6 +281,7 @@ func _ready() -> void:
 	camera.current = true
 	load_game()
 	life.dress()
+	sound.apply(life.state)
 	decorate_city()
 	make_ui()
 	apply_graphics()
@@ -620,7 +624,7 @@ func show_phone(page: String = "Home") -> void:
 			description += "\nServe 3 shoppers today • %d/3    /    %s"%[mini(counter_sales,3),NEWS[market_event]]
 		"Settings":
 			description = "V10.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
-			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26}
+			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26,"Audio":"Audio"}
 		"Garage":
 			description = "Atlantic Motors    /    Cash $%d"%cash
 			if car_owned:
@@ -932,13 +936,13 @@ func _process(dt: float) -> void:
 	if guiding: blocked_seconds = blocked_seconds+dt if distance_walked<0.001 else 0.0
 	stride_phase += distance_walked*9.0
 	if is_instance_valid(coast_audio):
-		coast_audio.volume_db = lerpf(coast_audio.volume_db,-22.0 if not interior and player.position.x>17 else -45.0,minf(dt*2.0,1.0))
+		coast_audio.position=Vector3(maxf(player.position.x,45),0,player.position.z)
+		coast_audio.volume_db=lerpf(coast_audio.volume_db,-65.0 if interior else (-12.0 if night else -8.0),minf(dt*2.0,1.0))
 	if not driving and distance_walked>0.002:
 		step_timer += distance_walked
 		if step_timer>=0.65:
 			step_timer = 0.0
-			foot_audio.pitch_scale = randf_range(0.88,1.12)
-			foot_audio.play()
+			sound.step(self)
 	var travel := player.position-previous_position
 	var speed := distance_walked/maxf(dt,0.001)
 	if not driving and speed > 0.12:
@@ -2696,40 +2700,6 @@ func geo_move_marker(marker: Node3D,camera: Camera3D,footprints: Array[PackedVec
 	var shift := Vector3(step.x,0,step.y)
 	marker.position += shift
 	camera.position += shift
-
-func make_environment_sound(ocean: bool) -> AudioStreamWAV:
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = 22050
-	var count := 88200 if ocean else 3308
-	var bytes := PackedByteArray()
-	bytes.resize(count*2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 824
-	var filtered := 0.0
-	for i in range(count):
-		var t := float(i)/22050.0
-		var noise := rng.randf_range(-1.0,1.0)
-		filtered = lerpf(filtered,noise,0.018 if ocean else 0.12)
-		var envelope := (0.45+0.38*cos(t*TAU/4.0)) if ocean else exp(-t*28.0)*minf(t*100.0,1.0)
-		var sample := int(clampf(filtered*envelope*0.65,-1.0,1.0)*32767.0)
-		bytes.encode_s16(i*2,sample)
-	wav.data = bytes
-	if ocean:
-		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		wav.loop_end = count
-	return wav
-
-func setup_environment_audio() -> void:
-	foot_audio = AudioStreamPlayer.new()
-	foot_audio.stream = make_environment_sound(false)
-	foot_audio.volume_db = -25.0
-	add_child(foot_audio)
-	coast_audio = AudioStreamPlayer.new()
-	coast_audio.stream = make_environment_sound(true)
-	coast_audio.volume_db = -38.0
-	add_child(coast_audio)
-	coast_audio.play()
 
 # Keep static draws local to one stretch of road so offscreen blocks can be culled.
 func batch_street_detail() -> void:

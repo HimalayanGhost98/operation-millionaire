@@ -321,6 +321,13 @@ func run() -> void:
 			panes += child.multimesh.instance_count
 	check(batches > 0 and panes >= batches*3,"Window batching")
 	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
+	game.player.position=Vector3(32,0,4)
+	game.sound.step(game)
+	check(game.foot_audio.stream.resource_path.contains("sand"),"Sand footsteps")
+	game.player.position.z=24
+	game.sound.step(game)
+	check(game.foot_audio.stream.resource_path.contains("wood"),"Deck footsteps")
+	game.sound.effects.stop()
 	game.foot_audio.stop()
 	game.coast_audio.stop()
 	game.traffic_audio.stop()

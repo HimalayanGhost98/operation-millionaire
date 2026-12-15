@@ -13,3 +13,10 @@ To rebuild, install Pillow and run `python3 tools/game_assets.py /path/to/archiv
 [Kenney Car Kit 3.1](https://kenney.nl/assets/car-kit) is CC0. The files came from [this pinned mirror](https://github.com/Arslan12216775/kenney_car-kit/tree/153591d606970058a4d0e44aeadf435c2d3f89ed/Models/GLB%20format). Only the sedan, SUV, sports sedan, truck, van, taxi and [license](../assets/kenney/License.txt) were copied. The license expressly permits commercial use. The motorcycle is original procedural geometry. Engine, ambient vehicle, waves and footstep audio are synthesized in game.
 
 The main street grid is a compressed interpretation of the Virginia Beach Oceanfront. The separate map previews use [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) data under ODbL. No new surveyed locations or accurate travel times are asserted.
+
+## Coastal audio
+Unmodified Ogg recordings in assets/coast from [Minetest Game](https://github.com/luanti-org/minetest_game/tree/master/mods). Each file retains its media license.
+
+- Wood footsteps by Mito551 under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+- Hard steps by [Erdie](https://freesound.org/people/Erdie/sounds/41579/) and water step by [AGFX](https://freesound.org/people/AGFX/packs/1253/) under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- Water by [Yuval](https://freesound.org/people/Yuval/sounds/197023/), sand steps by [worthahep88](https://freesound.org/people/worthahep88/sounds/319224/) and glass doors by [SkeetMasterFunk69](https://freesound.org/people/SkeetMasterFunk69/sounds/235546/) under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
