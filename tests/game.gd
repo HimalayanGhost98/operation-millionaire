@@ -33,12 +33,14 @@ func run() -> void:
 		facing.y = 0
 		var travel: Vector3 = walker.position-starts[i]
 		check(travel.normalized().dot(facing.normalized()) > 0.99,"Pedestrian faces travel direction")
-	var wheel = game.personal_car.get_child(0)
-	var before = wheel.rotation.x
-	game.Vehicle.roll(game.personal_car,0.245)
-	check(is_equal_approx(wheel.rotation.x,before-1.0),"Wheel rotation")
-	for car in game.cars + [game.personal_car]:
-		check(car.mesh.get_surface_count() == 1 and car.get_child_count() == 2,"Batched car geometry")
+	for i in game.Vehicle.NAMES.size():
+		var model = game.vehicles.build(i)
+		var wheels = model.get_meta("wheels")
+		check(wheels.size()==(2 if i==6 else 4),"Wheel count %d"%i)
+		var before = wheels[0].basis
+		game.Vehicle.roll(model,0.245,0.12,true)
+		check(wheels[0].basis!=before and model.get_node("Brake").visible,"Steering and braking")
+		model.free()
 	for fps in [12, 20, 30, 60]:
 		game.player.position = Vector3(-4,0,0)
 		game.walk_velocity = Vector3.ZERO

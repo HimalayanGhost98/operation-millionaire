@@ -207,6 +207,8 @@ func _ready() -> void:
 	add_child(world)
 	build_oceanfront()
 	setup_environment_audio()
+	engine.stream = engine_sound()
+	add_child(engine)
 	build_local_storefronts()
 	build_venture_sites()
 	street_details()
@@ -227,14 +229,19 @@ func _ready() -> void:
 	player.position = Vector3(-4,0,0)
 	person(player)
 	build_personal_car()
-	for i in range(10):
+	for i in range(16):
 		var n := Node3D.new()
 		add_child(n)
 		person(n)
+		var body := n.get_node("Resident/Armature/Skeleton3D/SuperHero_Male") as MeshInstance3D
+		var fabric := body.mesh.surface_get_material(0).duplicate() as StandardMaterial3D
+		fabric.albedo_color = [Color("ffd5a4"),Color("ccb5b4"),Color("c6ddff"),Color.WHITE][i%4]
+		body.material_override = fabric
 		walkers.append(n)
 		n.rotation.y = PI if i%2==0 else 0.0
-	for i in range(4):
-		var car := vehicles.build(i)
+	for i in range(10):
+		var car := vehicles.build(i%6)
+		car.position = Vector3(0.95 if i%2==0 else -0.95,0,i*37.2-192)
 		add_child(car)
 		cars.append(car)
 		car.rotation.y = PI if i%2==0 else 0.0
@@ -290,11 +297,13 @@ func person(n: Node3D) -> void:
 func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
 	var animator := n.get_node("Resident/AnimationPlayer") as AnimationPlayer
 	var clip := "Walk" if moving else "Idle"
+	if moving and speed>2.45: clip="Jog_Fwd"
+	if n==shop_employee and not moving: clip="Idle_Talking"
 	if animator.current_animation != clip:
 		animator.play(clip,0.16)
 		animator.speed_scale = 1.0
 	if moving and speed > 0.0:
-		animator.speed_scale = clampf(speed*0.515625,0.25,1.65)
+		animator.speed_scale = clampf(speed/(3.2 if clip=="Jog_Fwd" else 1.94),0.25,1.65)
 
 func downtown_building(p: Vector3, tall: bool) -> void:
 	var building := (HOTEL if p.x == 15 else (TOWER if tall else BRICK)).instantiate() as Node3D
@@ -324,8 +333,8 @@ var balance_delta: Label
 var last_cash := -1
 var cash_tween: Tween
 var destination := 1
-var nav_names := ["Retail job","Boutique","Wholesale","Apartment","Kiosk","Fishing pier","King Neptune","Coffee","Bike rental","Food truck"]
-var destinations := [Vector3(4,0,0),Vector3(-4,0,12),Vector3(-16,0,-12),Vector3(-16,0,24),Vector3(21,0,36),Vector3(21,0,24),Vector3(21,0,-180),Vector3(4,0,66),Vector3(11,0,-78),Vector3(4,0,-174)]
+var nav_names := ["Retail job","Boutique","Wholesale","Apartment","Kiosk","Fishing pier","King Neptune","Coffee","Bike rental","Food truck","Vehicle"]
+var destinations := [Vector3(4,0,0),Vector3(-4,0,12),Vector3(-16,0,-12),Vector3(-16,0,24),Vector3(21,0,36),Vector3(21,0,24),Vector3(21,0,-180),Vector3(4,0,66),Vector3(11,0,-78),Vector3(4,0,-174),Vector3.ZERO]
 
 func tile(color: Color, radius: int = 16) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -432,6 +441,7 @@ func car_key() -> void:
 	else: show_phone("Garage")
 
 func close_phone() -> void:
+	engine.stream_paused = false
 	phone.hide()
 	if is_instance_valid(screen): screen.queue_free()
 
@@ -443,6 +453,7 @@ func show_phone(page: String = "Home") -> void:
 	map_touches.clear()
 	knob.position = Vector2(48,48)
 	if is_instance_valid(screen): screen.queue_free()
+	engine.stream_paused = true
 	phone.show()
 	screen = card(phone,Rect2(179,32,602,476),Color("091828"))
 	screen.modulate.a = 0.0
@@ -467,7 +478,7 @@ func show_phone(page: String = "Home") -> void:
 			items={"Virginia Beach":6,"Kathmandu":7,"Manila":8,"Expand":32,"3D district":23,"Oceanfront map":22,"OpenStreetMap":9,"Find apartment":103}
 		"Route":
 			description = "Choose a destination. Follow the mint bearing on your map."
-			for i in nav_names.size(): items[nav_names[i]]=100+i
+			for i in 10: items[nav_names[i]]=100+i
 		"Missions":
 			description = goal_label.text+"\nWork shifts pay $120. Save $1,500 to buy your first boutique."
 			items={"Find work":100,"Claim reward":15,"Find boutique":101,"Find kiosk":104}
@@ -475,8 +486,15 @@ func show_phone(page: String = "Home") -> void:
 			description = "V10.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
 			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26}
 		"Garage":
-			description = "Buy a sedan and collect it on 16th Street."
-			items={"Buy sedan • $800":37}
+			description = "Atlantic Motors    /    Cash $%d"%cash
+			if car_owned:
+				description += "    /    %s  %d%%\nPurchase replaces your vehicle. Trade-in credit $%d."%[Vehicle.NAMES[vehicle_id],int(condition),resale()]
+			for i in Vehicle.COST.size():
+				if not car_owned or vehicle_id!=i: items["%s   $%d"%[Vehicle.NAMES[i],Vehicle.COST[i]]]=50+i
+			if car_owned:
+				items["Sell   $%d"%resale()]=48
+				items["Service   $%d"%(ceili(100-condition)*2)]=49
+				items["Locate vehicle"]=110
 	var index := 0
 	for label in items:
 		var rect := Rect2(24+280*(index%2),139+63*floori(index/2.0),273,54)
@@ -490,6 +508,9 @@ func phone_action(id: Variant) -> void:
 		show_phone(id)
 		return
 	close_phone()
+	if id>=48 and id<=56:
+		deal(-1 if id==48 else (-2 if id==49 else id-50))
+		return
 	if id>=100:
 		destination = id-100
 		notice.text = "Tracking "+str(nav_names[destination])
@@ -511,7 +532,7 @@ func net_worth() -> int:
 		if ventures[i]: value+=int(VENTURE_COST[i])+int(venture_stock[i])*int(VENTURE_SUPPLY[i])
 	for i in 2:
 		if local_owned[i]: value+=2000+i*500+int(local_stock[i])*15
-	return value+(900+kiosk_stock*8 if kiosk_owned else 0)+(480 if car_owned else 0)
+	return value+(900+kiosk_stock*8 if kiosk_owned else 0)+resale()
 
 func clear_boutique_route() -> bool:
 	if interior or driving or absf(player.position.x + 4.0) > 1.0: return false
@@ -587,7 +608,7 @@ func _process(dt: float) -> void:
 		else:
 			move = (boutique_door()-player.position).normalized()
 			v = Vector2.UP
-	var target_velocity := move.limit_length(1)*(13.0 if driving else 3.2)
+	var target_velocity := drive_input(v,minf(dt,0.1)) if driving else move.limit_length(1)*3.2
 	var previous_position := player.position
 	# Integrate acceleration over elapsed time. Split slow frames for collisions.
 	var remaining := minf(dt,0.2)
@@ -611,19 +632,25 @@ func _process(dt: float) -> void:
 			foot_audio.play()
 	var travel := player.position-previous_position
 	var speed := distance_walked/maxf(dt,0.001)
-	if driving and v.length() > 0.1:
-		player.rotation.y = atan2(-move.x,-move.z)
-	elif not driving and speed > 0.12:
+	if not driving and speed > 0.12:
 		player.rotation.y = lerp_angle(player.rotation.y,atan2(-travel.x,-travel.z),1.0-exp(-18.0*dt))
 	animate_person(player,speed > 0.12 and not driving,speed)
 	if driving:
-		Vehicle.roll(personal_car,travel.dot(-player.basis.z))
+		if distance_walked<0.001 and absf(road_speed)>0.8: road_speed=0.0
+		condition = maxf(0.0,condition-distance_walked*0.007)
+		Vehicle.roll(personal_car,travel.dot(-player.basis.z),steering,braking)
 		personal_car.position = player.position
 		personal_car.rotation.y = player.rotation.y
 	personal_car.visible = car_owned and not interior
 	car_button.disabled = interior
 	car_button.text = "Exit car" if driving else ("Enter car" if car_owned else "Garage")
-	if first_person and not driving:
+	if driving and first_person:
+		camera.position = player.position-player.basis.z*0.79+Vector3.UP*1.24
+		camera.rotation = Vector3(-0.08,player.rotation.y,0)
+		camera.fov = 82
+		personal_car.hide()
+		player.hide()
+	elif first_person:
 		player.hide()
 		head_yaw = lerp_angle(head_yaw,yaw,minf(dt*14.0,1.0))
 		var bob := sin(stride_phase)*0.025*minf(walk_velocity.length()/3.2,1.0)
@@ -653,18 +680,26 @@ func _process(dt: float) -> void:
 		var walker := walkers[i]
 		var pace := 0.8+i*0.03
 		var forward := -walker.basis.z
-		walker.position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*pace*forward.z+i*36,372)-192)
+		walker.position = Vector3(3.4 if i%2==0 else -3.4,0,fposmod(clock*pace*forward.z+i*23.25+4,372)-192)
 		walker.visible = not interior and walker.position.distance_squared_to(player.position) < (625.0 if graphics_mode == 0 else 3025.0)
 		if walker.visible:
 			animate_person(walker,true,pace)
 	for i in range(cars.size()):
 		var car := cars[i]
-		var target := Vector3(0.9 if i%2==0 else -0.9,0,fposmod(clock*(3.0 if i%2==0 else -3.0)+i*90,372)-192)
-		if target.distance_to(player.position)>2.2:
+		var junction := absf(car.position.z-roundf(car.position.z/12.0)*12.0)
+		var pace := 2.15 if junction<2 else 4.1
+		var target := car.position-car.basis.z*pace*minf(dt,0.15)
+		target.z = fposmod(target.z+192,372)-192
+		var blocked := target.distance_squared_to(player.position)<4.84
+		if car_owned and target.distance_squared_to(personal_car.position)<5.76: blocked=true
+		for other in cars:
+			if car!=other and target.x==other.position.x and (other.position.z-target.z)*(-car.basis.z.z)>0 and absf(other.position.z-target.z)<3.5: blocked=true
+		if not blocked:
 			var advance := (target-car.position).dot(-car.basis.z)
 			if car.visible and absf(advance)<2.0: Vehicle.roll(car,advance)
 			car.position = target
-		car.visible = not interior and car.position.distance_to(player.position)>1.4 and car.position.distance_to(player.position)<65.0
+		elif car.visible: Vehicle.roll(car,0,0,true)
+		car.visible = not interior and car.position.distance_squared_to(player.position)<camera.far*camera.far
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
@@ -675,8 +710,9 @@ func _process(dt: float) -> void:
 		if moving:
 			shop_customer.position = shop_customer.position.move_toward(destination,dt*1.8)
 			shop_customer.rotation.y = atan2(-delta.x,-delta.z)
-		animate_person(shop_customer,moving)
+		animate_person(shop_customer,moving,1.8)
 		customer_ready = customer_wait<=0.0 and not moving
+		animate_person(shop_employee,false)
 		shop_employee.visible = local_staff[active_local] if active_local>=0 else staff
 		upgrade_display.visible = active_local<0 and int(shop_levels[city])>0
 		var theme_color: Color = [Color("648e88"),Color("b78c71"),Color("34465d")][int(shop_themes[city])]
@@ -879,7 +915,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve}))
+	if f: f.store_string(JSON.stringify({"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -907,6 +943,15 @@ func load_game() -> void:
 		shop_levels = safe_shop_values(data.get("shop_levels",[]))
 		shop_themes = safe_shop_values(data.get("shop_themes",[]))
 		car_owned = bool(data.get("car_owned",false))
+		vehicle_id = clampi(int(data.get("vehicle_id",0)),0,Vehicle.COST.size()-1)
+		condition = clampf(float(data.get("condition",100)),0,100)
+		build_personal_car()
+		var park = data.get("parking",[])
+		if park is Array and park.size()==3 and park[0] is float and park[1] is float and park[2] is float:
+			personal_car.position = Vector3(clampf(park[0],-16,2),0,clampf(park[1],-198,186))
+			personal_car.rotation.y = park[2]
+			destinations[10] = personal_car.position
+		engine.stop()
 		last_revenue = int(data.get("last_revenue",0))
 		last_expenses = int(data.get("last_expenses",0))
 		last_sales = int(data.get("last_sales",0))
@@ -1657,6 +1702,9 @@ func upgrade_boutique() -> void:
 
 func travel_blocked(p: Vector2) -> bool:
 	if not driving: return blocked_at(p)
+	for car in cars:
+		var delta := p-Vector2(car.position.x,car.position.z)
+		if absf(delta.x)<1.27 and absf(delta.y)<2.23: return true
 	if p.x < -16.0 or p.x > 2.0: return true
 	var on_avenue := absf(p.x)<1.8 or absf(p.x+14.0)<1.8
 	var on_cross := absf(p.y-roundf(p.y/12.0)*12.0)<0.95
@@ -1665,41 +1713,124 @@ func travel_blocked(p: Vector2) -> bool:
 		if blocked_at(p+offset): return true
 	return false
 
+var vehicle_id := 0
+var condition := 100.0
+var road_speed := 0.0
+var steering := 0.0
+var braking := false
+var engine := AudioStreamPlayer.new()
+
+func engine_sound() -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	var samples := PackedByteArray()
+	samples.resize(44100)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 100
+	var rumble := 0.0
+	for i in 22050:
+		var t := TAU*i/22050.0
+		rumble = lerpf(rumble,rng.randf_range(-1,1),0.14)
+		var tone := sin(t*45)+0.43*sin(t*90)+0.21*sin(t*136)+rumble*1.2
+		samples.encode_s16(2*i,int(8000*tone))
+	wav.data = samples
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = 22050
+	return wav
+
+func resale() -> int:
+	return int(Vehicle.COST[vehicle_id]*(0.35+0.0025*condition)) if car_owned else 0
+
+func deal(index: int) -> void:
+	if driving or interior:
+		notice.text = "Park and leave the shop before trading."
+		return
+	if index == -1 and car_owned:
+		cash += resale()
+		car_owned = false
+		personal_car.hide()
+		notice.text = "Vehicle sold."
+	elif index == -2 and car_owned:
+		var cost := ceili(100-condition)*2
+		if cash<cost:
+			notice.text = "Service costs $%d" % cost
+			return
+		cash -= cost
+		condition = 100.0
+		notice.text = "Service complete."
+	elif index >= 0 and index < Vehicle.COST.size():
+		var cost: int = Vehicle.COST[index]-resale()
+		if cash<cost:
+			notice.text = "Need $%d more after trade-in." % (cost-cash)
+			return
+		cash-=cost
+		car_owned = true
+		vehicle_id = index
+		condition = 100
+		build_personal_car()
+		destination = 10
+		notice.text = "Collect your %s on 16th Street."%Vehicle.NAMES[index]
+	refresh()
+	save_game()
+
+func drive_input(v: Vector2,dt: float) -> Vector3:
+	var throttle := -v.y
+	var limit := float(Vehicle.MAX_SPEED[vehicle_id])*(0.6+0.004*condition)
+	braking = throttle*road_speed < -0.1
+	var desired := throttle*(limit if throttle>0 else 4.5)
+	var accel := 15.0 if braking else (4.5 if absf(throttle)<0.05 else 7.0)
+	road_speed = move_toward(road_speed,desired,accel*dt)
+	steering = lerpf(steering,-v.x*0.59,1.0-exp(-9.0*dt))
+	player.rotation.y += steering*clampf(road_speed,-4.0,4.0)*dt
+	yaw = lerp_angle(yaw,player.rotation.y,1.0-exp(-7.0*dt))
+	engine.pitch_scale = 0.9+absf(road_speed)*0.14
+	engine.volume_db = -24+absf(throttle)*5
+	return -player.basis.z*road_speed
+
 func build_personal_car() -> void:
-	personal_car = vehicles.build(4)
+	if is_instance_valid(personal_car): personal_car.queue_free()
+	personal_car = vehicles.build(vehicle_id)
 	add_child(personal_car)
-	personal_car.hide()
+	personal_car.visible = car_owned and not interior
+	destinations[10] = personal_car.position
 
 func toggle_car() -> void:
 	if interior: return
 	if driving:
 		for offset in [Vector3(2,0,0),Vector3(-2,0,0),Vector3(0,0,2),Vector3(0,0,-2)]:
 			var p: Vector3 = personal_car.position+offset
-			if not blocked_at(Vector2(p.x,p.z)):
+			if not blocked_at(Vector2(p.x,p.z)) and p.z>=-198 and p.z<=186:
 				driving = false
+				engine.stop()
+				road_speed = 0
+				walk_velocity = Vector3.ZERO
+				destinations[10] = personal_car.position
+				Vehicle.roll(personal_car,0)
 				player.position = p
 				player.show()
-				notice.text = "Car parked."
+				notice.text = "Parked. Use Garage to locate your vehicle."
+				save_game()
 				return
 		notice.text = "No space to exit here."
 		return
 	if not car_owned:
-		if cash<800:
-			notice.text = "Need $800 to purchase a car."
-			return
-		cash-=800
-		car_owned = true
-		refresh()
-		save_game()
-		notice.text = "Car purchased. Approach the car at 16th Street."
+		deal(0)
 		return
 	if player.position.distance_to(personal_car.position)>4.0:
-		notice.text = "Walk near your parked car."
+		destination = 10
+		notice.text = "Follow the map to your vehicle."
 		return
 	player.position = personal_car.position
+	player.rotation.y = personal_car.rotation.y
+	yaw = player.rotation.y
 	driving = true
+	guiding = false
+	steering = 0
+	walk_velocity = Vector3.ZERO
+	engine.play()
 	player.hide()
-	notice.text = "Use joystick to drive along Atlantic or Pacific Avenue."
+	notice.text = "Push up to accelerate, pull back to brake or reverse."
 
 func market_demand() -> float:
 	var seasonal := [0.85,1.0,1.35,0.95]
@@ -2017,12 +2148,12 @@ func show_geo_3d() -> void:
 	marker.material_override = marker_mat
 	root.add_child(marker)
 	marker.position = Vector3(0,0.75,0)
-	var traffic: Array[MeshInstance3D] = []
+	var traffic: Array[Node3D] = []
 	var traffic_routes: Array[PackedVector2Array] = []
 	for route in routes:
 		if traffic.size()>=12: break
 		if route.size()<2: continue
-		var car := vehicles.build(traffic.size()%4)
+		var car := vehicles.build(traffic.size()%6)
 		car.scale = Vector3.ONE*0.5
 		root.add_child(car)
 		traffic.append(car)
