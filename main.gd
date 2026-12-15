@@ -509,7 +509,7 @@ func make_ui() -> void:
 	goal_label.add_theme_stylebox_override("normal",tile(INK,10))
 	balance_delta = caption(root,Rect2(42,145,240,34),"",22)
 	balance_delta.add_theme_constant_override("outline_size",5)
-	location_label = caption(root,Rect2(30,313,175,26),"V10.0   /   "+str(city_names[city]).to_upper(),12,Color.WHITE)
+	location_label = caption(root,Rect2(30,313,175,26),"V11.0   /   "+str(city_names[city]).to_upper(),12,Color.WHITE)
 	location_label.add_theme_constant_override("outline_size",4)
 	notice = caption(root,Rect2(236,464,468,48),"",15)
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -552,6 +552,13 @@ func make_ui() -> void:
 	phone.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	phone.hide()
 
+var touring:=false
+func tour_shop() -> void:
+	if owned or interior or driving or nearest()!=1: return
+	touring=true
+	menu_action(5)
+	notice.text="Preview • Walk around, then exit to purchase."
+
 func car_key() -> void:
 	if interior:
 		menu_action(5)
@@ -593,7 +600,7 @@ func show_phone(page: String = "Home") -> void:
 			items={"Deposit $100":2,"Withdraw $100":3,"Borrow $500":0,"Repay up to $500":1,"Reserve $100":25,"Release reserve":33}
 		"Boutique":
 			description="Asking $1,500    /    Rent $15 per day   /   Cash $%d\nStock costs $%d per 10 items. Your retail price is $%d."%[cash,wholesale_cost(),price]
-			items={"Purchase • $1,500":38,"Check financing":"Bank","Review demand":21,"Find work":100}
+			items={"Purchase • $1,500":38,"Check financing":"Bank","Review demand":21,"Find work":100,"Tour boutique":tour_shop}
 		"Businesses":
 			description = "Sales %d   /   Revenue $%d   /   Costs $%d   /   Rep %d\nBoutique • $1,500 purchase, $15 daily rent, $45 per employee" % [last_sales,last_revenue,last_expenses,reputation]
 			items={"Portfolio":14,"New businesses":32,"Enter or exit shop":5,"Upgrade boutique":19,"Hire staff • $300":11,"Marketing • $50":4,"Interior palette":20,"Market report":21,"Inventory":"Inventory","Route to boutique":101}
@@ -627,7 +634,7 @@ func show_phone(page: String = "Home") -> void:
 			items={"Find work":100,"Claim reward":15,"Find boutique":101,"Find kiosk":104,"Claim daily $75":63}
 			description += "\nServe 3 shoppers today • %d/3    /    %s"%[mini(counter_sales,3),NEWS[market_event]]
 		"Settings":
-			description = "V10.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
+			description = "V11.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
 			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26,"Audio":"Audio"}
 		"Garage":
 			description = "Atlantic Motors    /    Cash $%d"%cash
@@ -976,7 +983,7 @@ func _process(dt: float) -> void:
 	speedometer.visible = driving
 	if driving:
 		speedometer.text = "%s   %d mph   /   %d%%" % ["R" if road_speed<0 else "D",roundi(absf(road_speed)*2.237),int(condition)]
-	car_button.text = "Leave shop" if interior else ("Park & exit" if driving else ("Enter vehicle" if car_owned and personal_car.position.distance_to(player.position)<=4 else ("Locate vehicle" if car_owned else "Garage")))
+	car_button.text = "Exit" if interior else ("Park & exit" if driving else ("Enter vehicle" if car_owned and personal_car.position.distance_to(player.position)<=4 else ("Locate vehicle" if car_owned else "Garage")))
 	if driving and first_person:
 		camera.position = player.position-player.basis.z*0.79+Vector3.UP*1.24
 		camera.rotation = Vector3(-0.08,player.rotation.y,0)
@@ -1051,6 +1058,13 @@ func _process(dt: float) -> void:
 			action.disabled=action.text.is_empty()
 			if action.disabled: action.text="Find counter"
 			return
+		if touring:
+			shop_customer.hide()
+			shop_employee.hide()
+			for item in display_items: item.show()
+			action.text="Exit preview"
+			action.disabled=false
+			return
 		serve_queue(dt)
 		premium_display.visible = active_local<0 and int(shop_levels[city])>=2
 		shop_employee.rotation.y = sin(clock*1.4)*0.25
@@ -1105,6 +1119,9 @@ func _process(dt: float) -> void:
 		action.text = "Stop walking" if guiding else "Walk to boutique"
 		action.disabled = false
 func context_action() -> void:
+	if touring:
+		menu_action(5)
+		return
 	if not driving and not guiding and not shore.riding and life.collectible()>=0:
 		life.collect(life.collectible())
 		return
@@ -1127,7 +1144,7 @@ func interact() -> void:
 		notice.text = "Release the stick to remain stopped."
 		return
 	if interior:
-		if player.position.distance_to(Vector3(0,0,4.6)) < 1.4:
+		if touring or player.position.distance_to(Vector3(0,0,4.6)) < 1.4:
 			menu_action(5)
 			return
 		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or not customer_ready: return
@@ -1300,7 +1317,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	location_label.text = "V10.0   /   "+str(city_names[city]).to_upper()
+	location_label.text = "V11.0   /   "+str(city_names[city]).to_upper()
 	hud.text = "$%d" % cash
 	summary.text = "DAY  %d" % day
 	status_line.text = "Bank $%d    Debt $%d    Stock %d" % [savings,debt,stock]
@@ -1322,6 +1339,7 @@ func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
 	if data is Dictionary:
+		life.history.clear()
 		life.restore(data.get("living",{}))
 		if data.get("journal") is Array:
 			life.history=data.journal.slice(0,6).filter(func(entry): return entry is String)
@@ -1417,8 +1435,9 @@ func menu_action(id: int) -> void:
 			if interior and active_local>=0:
 				leave_local_store()
 				return
-			if not driving and (interior or (owned and nearest()==1)):
+			if not driving and (interior or ((owned or touring) and nearest()==1)):
 				interior=not interior
+				if not interior: touring=false
 				if interior:
 					reset_customers()
 					notice.text = "Walk to checkout to serve shoppers." if stock>0 else "Empty racks. Use Phone > Inventory to buy apparel."
@@ -1524,6 +1543,19 @@ func decorate_city() -> void:
 		cube(Vector3(13,2,12),Vector3(1,4,1),Color("f5eee0"),landmark)
 		cube(Vector3(13,4.2,12),Vector3(1.5,0.5,1.5),Color("b34c48"),landmark)
 
+var marker_tap := false
+func route_marker(point: Vector2) -> void:
+	if interior or city!=0: return
+	var radius:=10.0
+	var index:=-1
+	for i in life.doors.size():
+		var pos:=map_point(life.doors[i])
+		var distance:=pos.distance_to(point)
+		if distance<radius and pos.distance_to(Vector2(75,75))<62:
+			radius=distance
+			index=i
+	if index>=0: phone_action(111+index)
+
 func _input(event: InputEvent) -> void:
 	if life.photo and event.is_pressed() and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey):
 		life.photo=false
@@ -1539,6 +1571,9 @@ func _input(event: InputEvent) -> void:
 		if not event.pressed:
 			camera_touches.erase(event.index)
 			if map_touches.has(event.index):
+				if marker_tap and event.position.distance_to(map_touches[event.index])<7:
+					route_marker(event.position-map_view.global_position)
+				marker_tap=false
 				map_touches.erase(event.index)
 				map_pinch_start = 0.0
 			if event.index == stick_id:
@@ -1547,6 +1582,7 @@ func _input(event: InputEvent) -> void:
 				knob.position = Vector2(48,48)
 			return
 		if map_view.get_global_rect().has_point(event.position) or (map_touches.size()==1 and event.position.x>690 and event.position.y<220):
+			marker_tap=map_touches.is_empty()
 			map_touches[event.index] = event.position
 			if map_touches.size()==2:
 				var points := map_touches.values()
@@ -1566,6 +1602,7 @@ func _input(event: InputEvent) -> void:
 		if event.index == stick_id:
 			move_stick(event.position)
 		elif map_touches.has(event.index):
+			marker_tap=false
 			map_touches[event.index] = event.position
 			if map_touches.size()==2 and map_pinch_start>0.0:
 				var points := map_touches.values()
@@ -1653,6 +1690,10 @@ func draw_map() -> void:
 			var marker := map_point(venture_sites[i])
 			if marker.distance_to(center)<61:
 				map_view.draw_circle(marker,4,Color("58d68d") if ventures[i] else Color("c79cf0"))
+	if city==0 and not interior:
+		for door in life.doors:
+			var pos:=map_point(door)
+			if pos.distance_to(center)<62: map_view.draw_rect(Rect2(pos-Vector2(3,3),Vector2(6,6)),MINT)
 	var target := map_point(destinations[destination])
 	if guiding:
 		var last := center
@@ -1667,7 +1708,7 @@ func draw_map() -> void:
 	map_view.draw_arc(center,70,0,TAU,64,MINT,1.4,true)
 	map_view.draw_string(ThemeDB.fallback_font,Vector2(70,19),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color.WHITE)
 	summary.text="D%d   %02d:00"%[day,life.hour()]
-	gps.text = "Inside shop" if interior else "%s  %d m" % [nav_names[destination],roundi(player.position.distance_to(destinations[destination]))]
+	gps.text = (life.PLACES[life.inside] if life.inside>=0 else "Inside shop") if interior else "%s  %d m" % [nav_names[destination],roundi(player.position.distance_to(destinations[destination]))]
 	var forward := Vector2(-sin(player.rotation.y),-cos(player.rotation.y))
 	var side := forward.orthogonal()
 	map_view.draw_colored_polygon(PackedVector2Array([center+forward*8,center-forward*5+side*5,center-forward*5-side*5]),Color.WHITE)
@@ -1982,7 +2023,7 @@ func build_retail_facade(p: Vector3, idx: int, title: String) -> void:
 	for z in [-2.15,2.15]:
 		cube(p+Vector3(front*2.6,2.8,z),Vector3(0.18,0.24,0.18),Color("fff1ba"))
 	var label := Label3D.new()
-	label.text = title
+	label.text = life.PLACES[life.SITES.find(idx)] if idx in life.SITES else title
 	label.font_size = 32
 	label.pixel_size = 0.007
 	label.outline_size = 2
@@ -2081,6 +2122,9 @@ func import_save_dialog() -> void:
 			f.store_string(JSON.stringify(data))
 			f.close()
 			load_game()
+			life.dress()
+			sound.apply(life.state)
+			for i in life.pins.size(): life.pins[i].visible=not life.state.cards & (1<<i)
 			refresh()
 			notice.text = "Backup imported."
 		dialog.queue_free()

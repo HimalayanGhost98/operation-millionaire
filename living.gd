@@ -7,7 +7,8 @@ var doors := []
 var inside := -1
 var hall: Node3D
 var bounds := []
-var state := {"regulars":0,"partner":0,"win":0,"daily_fish":0,"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
+const DEFAULTS := {"regulars":0,"partner":0,"win":0,"daily_fish":0,"cards":0,"pass_day":0,"rod":0,"rental":0,"bait":0,"species":0,"cooler":0,"value":0,"caught":0,"Master":100,"Environment":100,"Effects":100,"energy":80,"food":80,"style":0,"paint":0,"contacts":0,"delivery":0,"discount":0,"paid":0}
+var state:=DEFAULTS.duplicate()
 var g
 
 func setup(game):
@@ -26,6 +27,7 @@ func setup(game):
 		g.world.get_child(-1).visibility_range_begin=0
 
 func restore(data):
+	state=DEFAULTS.duplicate()
 	if data is Dictionary:
 		for k in state:
 			if data.get(k) is float or data.get(k) is int:
@@ -55,6 +57,28 @@ func build_room():
 	title.position=Vector3(0,2.5,-5.86)
 	title.text="OCEANFRONT   /   "+PLACES[inside].to_upper()
 	title.pixel_size=.008
+	# Shared wood floor, inlaid runner, lit display wall and potted greenery.
+	var floor_material:=StandardMaterial3D.new()
+	floor_material.albedo_texture=g.surface_texture("wood")
+	floor_material.uv1_scale=Vector3(4,4,4)
+	floor_material.albedo_color=Color("e7caaa")
+	hall.get_child(0).material_override=floor_material
+	g.cube(Vector3(0,.014,1.95),Vector3(2.64,.02,4.22),accent,hall)
+	g.cube(Vector3(0,.028,1.95),Vector3(2.48,.01,4.08),ivory,hall)
+	g.cube(Vector3(0,.037,1.95),Vector3(2.41,.01,3.99),accent.lightened(.12),hall)
+	for side in [-1,1]:
+		var pot=g.PLANTER.instantiate()
+		hall.add_child(pot)
+		pot.scale=Vector3.ONE*.52
+		pot.position=Vector3(side*2.5,0,-3.9)
+		bounds.append(Rect2(side*2.5-.55,-4.45,1.1,1.1))
+		var xx:float=side*4.45
+		g.cube(Vector3(xx,1.84,-5.83),Vector3(3.46,2.1,.07),ivory,hall)
+		g.cube(Vector3(xx,1.84,-5.77),Vector3(3.28,1.92,.07),Color("86c4d0"),hall)
+		g.cube(Vector3(xx,1.4,-5.71),Vector3(3.28,1.04,.06),Color("297688"),hall)
+		g.cube(Vector3(xx,1.16,-5.67),Vector3(3.28,.55,.04),Color("edc493"),hall)
+		g.cube(Vector3(xx,1.84,-5.6),Vector3(.08,2.1,.08),ivory,hall)
+		g.cube(Vector3(side*1.28,.6,-1.48),Vector3(.06,.78,.04),ivory,hall)
 	for side in [-1,1]:
 		g.cube(Vector3(side*6.85,.63,0),Vector3(.22,1.26,12),accent,hall)
 		g.cube(Vector3(side*3,3.15,-5.85),Vector3(5,.07,.12),Color("fff1ba"),hall)
@@ -103,6 +127,7 @@ func enter(i):
 	g.world.hide()
 	build_room()
 	g.player.position=Vector3(0,0,3)
+	g.camera.position=Vector3(0,4.7,7.2)
 	g.walk_velocity=Vector3.ZERO
 	g.yaw=0
 	g.head_yaw=0
@@ -115,6 +140,7 @@ func leave():
 	g.world.show()
 	g.interior=false
 	g.player.position=doors[inside]
+	g.camera.position=g.player.position+Vector3(0,4,6).rotated(Vector3.UP,g.yaw)
 	g.walk_velocity=Vector3.ZERO
 	inside=-1
 
@@ -125,7 +151,7 @@ func prompt():
 		return ""
 	var i=nearby()
 	if i>=0: return "Enter "+PLACES[i] if is_open(i) else "Closed • Hours"
-	if g.nearest()<0 and g.nearby_venture()<0 and g.nearby_local_branch()<0:
+	if g.city==0 and absf(absf(g.player.position.x)-3.83)<2.0 and g.nearest()<0 and g.nearby_venture()<0 and g.nearby_local_branch()<0:
 		var n=neighbor()
 		if n>=0: return "Talk • "+FIRST[n]
 	return ""
@@ -162,6 +188,7 @@ func page(name,items):
 	if message!="": return message
 	if name=="Café" and state.delivery: items["Deliver parcel"]=deliver
 	if name=="Explore":
+		if g.city!=0: return "Return to Virginia Beach to visit these venues."
 		for i in PLACES.size(): items[PLACES[i]]=route.bind(11+i)
 		return "Walk to a mint door. Use the counter inside for service."
 	if inside<0 or name!=PLACES[inside]: return ""
@@ -209,7 +236,9 @@ func buy(item,cost):
 	g.save_game()
 
 func dress():
-	if state.style:
+	if not state.style:
+		g.player.get_node("Resident/Armature/Skeleton3D/SuperHero_Male").material_override=null
+	elif state.style:
 		var body=g.player.get_node("Resident/Armature/Skeleton3D/SuperHero_Male")
 		var cloth=body.mesh.surface_get_material(0).duplicate()
 		cloth.albedo_color=Color("83dfea")

@@ -82,6 +82,7 @@ func use():
 		g.walk_velocity=Vector3.ZERO
 		g.yaw=-PI/2
 	elif g.cash>=6:
+		g.walk_velocity=Vector3.ZERO
 		g.cash-=6
 		g.refresh()
 		g.save_game()

@@ -83,6 +83,12 @@ func run() -> void:
 	game.player.position = Vector3(-2,0,12)
 	game.context_action()
 	check(game.phone.visible and not game.owned,"Inspect without purchase")
+	game.phone_action(game.tour_shop)
+	game._process(.04)
+	check(game.touring and game.interior and not game.owned,"Free preview")
+	game.context_action()
+	check(not game.interior and not game.touring,"Exit preview")
+	game.context_action()
 	game.close_phone()
 	game.cash = 1499
 	game.interact()
@@ -275,6 +281,10 @@ func run() -> void:
 	game.cash=500
 	game.life.state.energy=80
 	game.life.state.food=80
+	game.player.position=Vector3(-4,0,0)
+	game.map_zoom=1.5
+	game.route_marker(game.map_point(game.life.doors[0]))
+	check(game.guiding and game.destination==11,"Tap door marker")
 	for i in game.life.doors.size():
 		game.player.position=Vector3(-4,0,0)
 		game.walk_route(11+i)
