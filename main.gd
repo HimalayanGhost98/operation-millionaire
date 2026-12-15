@@ -29,6 +29,7 @@ var venture_staff := [false,false,false]
 var venture_profit := [0,0,0]
 var venture_manual := [0,0,0]
 var venture_rentals := 0
+var sky_elapsed := 0.0
 var coastal_sky: ProceduralSkyMaterial
 var graphics_mode := 0 if OS.has_feature("mobile") or (OS.has_feature("web") and DisplayServer.is_touchscreen_available()) else 1
 var economy_reserve := 0
@@ -283,12 +284,14 @@ func person(n: Node3D) -> void:
 	animator.play("Idle")
 	n.visibility_changed.connect(func(): animator.active = n.is_visible_in_tree())
 
-func animate_person(n: Node3D, moving: bool) -> void:
+func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
 	var animator := n.get_node("Resident/AnimationPlayer") as AnimationPlayer
 	var clip := "Walk" if moving else "Idle"
 	if animator.current_animation != clip:
 		animator.play(clip,0.16)
-		animator.speed_scale = 1.65 if moving and n == player else 1.0
+		animator.speed_scale = 1.0
+	if moving and n == player:
+		animator.speed_scale = clampf(speed*0.515625,0.25,1.65)
 
 func downtown_building(p: Vector3, tall: bool) -> void:
 	var building := (TOWER if tall else BRICK).instantiate() as Node3D
@@ -426,28 +429,7 @@ func nearest() -> int:
 			dist = d
 			best = i
 	return best
-func _process(dt: float) -> void:
-	clock += dt
-	for i in range(surf.size()):
-		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
-	var night := night_override or fposmod(clock,180.0)>135.0
-	sun_light.light_energy = lerpf(sun_light.light_energy,0.18 if night else 0.40,minf(dt,1.0))
-	coastal_sky.sky_top_color = coastal_sky.sky_top_color.lerp(Color("14243d") if night else Color("477da8"),minf(dt,1.0))
-	coastal_sky.sky_horizon_color = coastal_sky.sky_horizon_color.lerp(Color("48566b") if night else Color("d3e6eb"),minf(dt,1.0))
-	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.32 if night else 0.40,minf(dt,1.0))
-	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
-	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
-	if guiding:
-		if v.length() > 0.1 or driving or interior or nearest() == 1:
-			guiding = false
-			walk_velocity = Vector3.ZERO
-		else:
-			move = (boutique_door()-player.position).normalized()
-			v = Vector2.UP
-	var target_velocity := move.limit_length(1)*(13.0 if driving else 3.2)
-	walk_velocity = walk_velocity.lerp(target_velocity,minf(dt*12.0,1.0))
-	var previous_position := player.position
-	var next := player.position + walk_velocity*minf(dt,0.05)
+func move_player_step(next: Vector3) -> void:
 	next.x = clampf(next.x,-30,28)
 	next.z = clampf(next.z,-198,186)
 	if interior:
@@ -462,6 +444,46 @@ func _process(dt: float) -> void:
 			player.position.x = next.x
 		if not travel_blocked(Vector2(player.position.x,next.z)):
 			player.position.z = next.z
+
+func _process(dt: float) -> void:
+	clock += dt
+	for i in range(surf.size()):
+		surf[i].position.x = 46.0 + sin(clock*0.8+i*0.7)*0.7 + i*0.45
+	var night := night_override or fposmod(clock,180.0)>135.0
+	sun_light.light_energy = lerpf(sun_light.light_energy,0.18 if night else 0.40,minf(dt,1.0))
+	# Avoid rebuilding the sky radiance map every frame in steady daylight.
+	sky_elapsed += dt
+	if sky_elapsed >= 0.12:
+		var top := Color("14243d") if night else Color("477da8")
+		var horizon := Color("48566b") if night else Color("d3e6eb")
+		if coastal_sky.sky_top_color != top or coastal_sky.sky_horizon_color != horizon:
+			var weight := 1.0-exp(-sky_elapsed)
+			if absf(coastal_sky.sky_top_color.b-top.b) < 0.002: weight = 1.0
+			coastal_sky.sky_top_color = coastal_sky.sky_top_color.lerp(top,weight)
+			coastal_sky.sky_horizon_color = coastal_sky.sky_horizon_color.lerp(horizon,weight)
+		sky_elapsed = 0.0
+	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.32 if night else 0.40,minf(dt,1.0))
+	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
+	if guiding:
+		if v.length() > 0.1 or driving or interior or nearest() == 1:
+			guiding = false
+			walk_velocity = Vector3.ZERO
+		else:
+			move = (boutique_door()-player.position).normalized()
+			v = Vector2.UP
+	var target_velocity := move.limit_length(1)*(13.0 if driving else 3.2)
+	var previous_position := player.position
+	# Integrate acceleration over elapsed time. Split slow frames for collisions.
+	var remaining := minf(dt,0.2)
+	var response := 12.0 if driving else (26.0 if move.is_zero_approx() else 16.0)
+	while remaining > 0.0:
+		var step := minf(remaining,0.04)
+		var blend := 1.0-exp(-response*step)
+		var displacement := target_velocity*step + (walk_velocity-target_velocity)*(blend/response)
+		walk_velocity = walk_velocity.lerp(target_velocity,blend)
+		move_player_step(player.position+displacement)
+		remaining -= step
 	var distance_walked := previous_position.distance_to(player.position)
 	stride_phase += distance_walked*9.0
 	if is_instance_valid(coast_audio):
@@ -472,9 +494,13 @@ func _process(dt: float) -> void:
 			step_timer = 0.0
 			foot_audio.pitch_scale = randf_range(0.88,1.12)
 			foot_audio.play()
-	if v.length() > 0.1:
+	var travel := player.position-previous_position
+	var speed := distance_walked/maxf(dt,0.001)
+	if driving and v.length() > 0.1:
 		player.rotation.y = atan2(-move.x,-move.z)
-	animate_person(player,v.length()>0.1 and not driving)
+	elif not driving and speed > 0.12:
+		player.rotation.y = lerp_angle(player.rotation.y,atan2(-travel.x,-travel.z),1.0-exp(-18.0*dt))
+	animate_person(player,speed > 0.12 and not driving,speed)
 	if driving:
 		personal_car.position = player.position
 		personal_car.rotation.y = player.rotation.y
@@ -501,7 +527,7 @@ func _process(dt: float) -> void:
 					desired = player.position.lerp(desired,maxf(0.18,float(step-1)/12.0))
 					desired.y = maxf(desired.y,2.4)
 					break
-		camera.position = camera.position.lerp(desired,minf(dt*12,1.0))
+		camera.position = camera.position.lerp(desired,1.0-exp(-14.0*dt))
 		camera.look_at(player.position + Vector3(0,0.8,0))
 	map_elapsed += dt
 	if map_elapsed >= 0.18:
@@ -717,7 +743,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	hud.text="V9.2  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
+	hud.text="V9.2.1  |  DAY %d   CASH $%d   STOCK %d   PRICE $%d" % [day,cash,stock,price]
 	if is_instance_valid(status_line):
 		var goal := "Buy a boutique" if not owned and not branches.has(true) and not local_owned.has(true) else ("Sell 20 items" if total_sales<20 else ("Open a second branch" if branches.count(true)+(1 if owned and not branches[city] else 0)+local_owned.count(true)<2 else "Reach $1M net worth"))
 		status_line.text = "%s | Debt $%d | Bank $%d | Rival %d%% | %s" % [city_names[city],debt,savings,rival,goal]
@@ -974,7 +1000,7 @@ func gesture_ratio(touches: Dictionary,event: InputEventScreenDrag) -> float:
 
 func move_stick(p: Vector2) -> void:
 	var offset := (p - joystick.global_position - Vector2(80,80)).limit_length(48)
-	direction = offset / 48.0
+	direction = offset.normalized()*clampf((offset.length()-4.0)/44.0,0.0,1.0)
 	knob.position = Vector2(48,48) + offset
 
 func camera_command(i: int) -> void:
@@ -2151,9 +2177,12 @@ func add_architecture(p: Vector3,h: float,idx: int) -> void:
 		cube(p+Vector3(0,h+0.35,0),Vector3(3.2,0.7,3.8),trim)
 
 func apply_graphics() -> void:
+	for mesh in world.get_children():
+		if mesh is MeshInstance3D and mesh.visibility_range_end in [48.0,24.0]:
+			mesh.visibility_range_end = 24.0 if graphics_mode == 0 else 48.0
 	sun_light.shadow_enabled = graphics_mode>0
 	sun_light.directional_shadow_max_distance = [18.0,28.0,42.0][graphics_mode]
-	camera.far = [65.0,85.0,110.0][graphics_mode]
+	camera.far = [50.0,85.0,110.0][graphics_mode]
 	get_viewport().scaling_3d_scale = 0.75 if graphics_mode == 0 else 1.0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_mode==2 else Viewport.MSAA_DISABLED
 	if is_instance_valid(notice):
