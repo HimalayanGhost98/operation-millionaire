@@ -1207,8 +1207,8 @@ func _process(dt: float) -> void:
 			display_items[j].visible = j<(int(local_stock[active_local]) if active_local>=0 else stock)
 		var at_exit := player.position.distance_to(Vector3(0,0,4.6)) < 1.4
 		var at_counter := player.position.distance_to(Vector3(4,0,1.8)) < 1.8
-		action.text = "Exit boutique" if at_exit else ("Go to checkout" if not at_counter else (("Employee serving..." if staffed_checkout() else "Serve customer") if customer_ready else "Customer browsing..."))
-		action.disabled = not at_exit and (not at_counter or not customer_ready or staffed_checkout())
+		action.text = "Exit boutique" if at_exit else ("Go to checkout" if not at_counter else (("Help at checkout" if staffed_checkout() else "Serve customer") if customer_ready else "Customer browsing..."))
+		action.disabled = not at_exit and (not at_counter or not customer_ready)
 		return
 	if driving:
 		action.text = "Brake" if absf(road_speed)>0.1 else "Parked"
@@ -1283,7 +1283,6 @@ func interact() -> void:
 			menu_action(5)
 			return
 		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or not customer_ready: return
-		if staffed_checkout(): return
 		if not complete_checkout():
 			notice.text="Out of stock. Restock from menu."
 		return
