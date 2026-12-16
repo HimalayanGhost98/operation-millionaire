@@ -51,6 +51,8 @@ var personal_car: Node3D
 var driving := false
 var car_owned := false
 var car_button: Button
+var sprint_button: Button
+var sprint_enabled := false
 var shop_levels := [0,0,0]
 var shop_themes := [0,0,0]
 var upgrade_display: Node3D
@@ -346,12 +348,14 @@ func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
 	var animator := n.get_node("Resident/AnimationPlayer") as AnimationPlayer
 	var clip := "Walk" if moving else "Idle"
 	if moving and speed>2.45: clip="Jog_Fwd"
+	if moving and speed>3.65 and animator.has_animation("Run_Fwd"): clip="Run_Fwd"
 	if n==shop_employee and not moving: clip="Idle_Talking"
 	if animator.current_animation != clip:
 		animator.play(clip,0.16)
 		animator.speed_scale = 1.0
 	if moving and speed > 0.0:
-		animator.speed_scale = clampf(speed/(3.2 if clip=="Jog_Fwd" else 1.94),0.25,1.65)
+		var reference_speed := 4.8 if clip=="Run_Fwd" else (3.2 if clip=="Jog_Fwd" else 1.94)
+		animator.speed_scale = clampf(speed/reference_speed,0.25,1.65)
 
 var blocks := []
 var distant_materials := {}
@@ -546,6 +550,7 @@ func make_ui() -> void:
 	key(root,Rect2(678,137,91,44),"Route",show_phone.bind("Route"))
 	action = key(root,Rect2(718,449,211,60),"Interact",context_action,true)
 	car_button = key(root,Rect2(766,390,163,48),"Garage",car_key)
+	sprint_button = key(root,Rect2(214,370,88,48),"Sprint",toggle_sprint)
 	joystick = Control.new()
 	root.add_child(joystick)
 	joystick.position = Vector2(34,347)
@@ -571,6 +576,10 @@ func tour_shop() -> void:
 	touring=true
 	menu_action(5)
 	notice.text="Preview • Walk around, then exit to purchase."
+
+func toggle_sprint() -> void:
+	sprint_enabled = not sprint_enabled
+	sprint_button.text = "Run: on" if sprint_enabled else "Sprint"
 
 func car_key() -> void:
 	if shore.stage!=shore.READY:
@@ -970,14 +979,20 @@ func _process(dt: float) -> void:
 			walk_velocity = Vector3.ZERO
 		else:
 			move = guide_move(dt)
-	var target_velocity := drive_input(v,minf(dt,0.1)) if driving else move.limit_length(1)*3.2
+	var can_sprint := not driving and not interior and not guiding and not shore.riding and not shore.seated and shore.stage==shore.READY
+	sprint_button.visible = can_sprint
+	if not can_sprint and sprint_enabled:
+		sprint_enabled = false
+		sprint_button.text = "Sprint"
+	var sprinting := can_sprint and (sprint_enabled or Input.is_physical_key_pressed(KEY_SHIFT)) and move.length()>.75
+	var target_velocity := drive_input(v,minf(dt,0.1)) if driving else move.limit_length(1)*(4.8 if sprinting else 3.2)
 	if shore.riding: target_velocity=Vector3(0,0,clampf(v.y,-1,1)*6)
 	if shore.stage!=shore.READY and move.length()>.12: shore.reset_cast()
 	if shore.seated: target_velocity=Vector3.ZERO
 	var previous_position := player.position
 	# Integrate acceleration over elapsed time. Split slow frames for collisions.
 	var remaining := minf(dt,0.2)
-	var response := 12.0 if driving else (26.0 if move.is_zero_approx() else 16.0)
+	var response := 12.0 if driving else (26.0 if move.is_zero_approx() else (9.0 if sprinting else 16.0))
 	while remaining > 0.0:
 		var step := minf(remaining,0.04)
 		var blend := 1.0-exp(-response*step)
@@ -993,8 +1008,9 @@ func _process(dt: float) -> void:
 	sound.mix_world(self,dt,night)
 	if not driving and not shore.riding and distance_walked>0.002:
 		step_timer += distance_walked
-		if step_timer>=0.65:
-			step_timer = 0.0
+		var stride_length := lerpf(0.52,0.86,clampf(walk_velocity.length()/4.8,0.0,1.0))
+		if step_timer>=stride_length:
+			step_timer = fmod(step_timer,stride_length)
 			sound.step(self)
 			beach.print_step()
 	var travel := player.position-previous_position
@@ -1039,7 +1055,7 @@ func _process(dt: float) -> void:
 	elif first_person:
 		player.hide()
 		head_yaw = lerp_angle(head_yaw,yaw,minf(dt*14.0,1.0))
-		var bob := sin(stride_phase)*0.017*minf(walk_velocity.length()/3.2,1.0)
+		var bob := sin(stride_phase)*0.017*minf(walk_velocity.length()/3.2,1.25)
 		smooth_pitch = lerpf(smooth_pitch,head_pitch,minf(dt*14.0,1.0))
 		camera.position = player.position+Vector3(0,1.62+bob,0)
 		camera.rotation = Vector3(smooth_pitch,head_yaw,head_tilt+sin(stride_phase*0.5)*0.008*minf(walk_velocity.length()/3.2,1.0))
@@ -1662,6 +1678,7 @@ func _input(event: InputEvent) -> void:
 				map_pinch_zoom = map_zoom
 			get_viewport().set_input_as_handled()
 			return
+		if sprint_button.visible and sprint_button.get_global_rect().has_point(event.position): return
 		if (event.position.x>649 and event.position.y<190) or event.position.x>710: return
 		if stick_id == -1 and joystick.get_global_rect().has_point(event.position):
 			stick_id = event.index
