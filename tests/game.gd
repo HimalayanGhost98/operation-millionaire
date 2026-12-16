@@ -541,6 +541,57 @@ func run() -> void:
 	game.life.state.drag=0
 	game.load_game()
 	check(game.life.state.drag==1 and game.life.state.caught>=1,"Rod and fishing stats round trip")
+	# Isolated background retail scenario: three staffed stores, one unstaffed.
+	game.interior=false
+	game.touring=false
+	game.active_local=-1
+	game.life.inside=-1
+	game.city=0
+	game.owned=true
+	game.staff=true
+	game.stock=1
+	game.branches=[true,true,false]
+	game.inventory=[0,1,0]
+	game.employees=[true,true,false]
+	game.local_owned=[true,true]
+	game.local_staff=[true,false]
+	game.local_stock=[1,1]
+	game.local_profit=[0,0]
+	game.training=[5,0,0]
+	game.shop_day_units=[0,0,0,0,0]
+	game.shop_day_revenue=0
+	game.clock=0.0
+	game.life.phase_offset=0.0
+	game.night_override=false
+	game.shop_background_elapsed=game.SHOP_SALE_INTERVAL-0.25
+	var background_cash: int=game.cash
+	var background_count: int=game.total_sales
+	game.tick_background_shops(0.25)
+	check(game.stock==0 and game.inventory[1]==0 and game.local_stock==[0,1],"Background sales only consume staffed stock")
+	check(game.cash==background_cash+3*game.price and game.total_sales==background_count+3,"Background sales credited exactly once")
+	check(game.shop_day_units==[1,1,0,1,0] and game.local_profit[0]==game.price,"Per-store background ledger")
+	check(not game.background_shop_sale(0) and not game.background_shop_sale(4),"Empty or unstaffed store cannot sell")
+	game.stock=1
+	game.interior=true
+	check(not game.background_shop_sale(0),"Visible store excluded from background sales")
+	game.interior=false
+	game.shop_day_units[0]=game.daily_shop_target(0,game.market_demand())
+	check(not game.background_shop_sale(0),"Background demand cap")
+	game.shop_day_units[0]=1
+	game.stock=0
+	game.local_stock[1]=0
+	game.kiosk_owned=false
+	game.ventures=[false,false,false]
+	game.rentals=[0,0,0]
+	game.auto_order=[false,false,false]
+	game.orders=[0,0,0]
+	game.life.state.regulars=0
+	game.life.state.partner=0
+	var closing_cash: int=game.cash
+	game.end_day(false)
+	check(game.last_sales==3 and game.last_revenue==3*game.price,"Closing includes already-paid sales")
+	check(game.cash==closing_cash-game.last_expenses and game.total_sales==background_count+3,"Closing never pays same sales twice")
+	check(game.shop_day_units==[0,0,0,0,0] and game.shop_day_revenue==0,"Closing resets daily ledger")
 	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
 	for audio in [game.sound.effects,game.sound.splash,game.sound.wind,game.sound.gull,game.sound.room]: audio.stop()
 	game.foot_audio.stop()
