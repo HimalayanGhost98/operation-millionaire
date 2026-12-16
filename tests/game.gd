@@ -496,6 +496,53 @@ func run() -> void:
 	game.life.state.drag=0
 	game.load_game()
 	check(game.life.state.drag==1 and game.life.state.caught>=1,"Rod and fishing stats round trip")
+	var garage=game.garage
+	game.cash=50000
+	game.car_owned=false
+	game.player.position=Vector3(-3.8,0,0)
+	game.walk_velocity=Vector3.ZERO
+	garage.selected=7
+	garage.market(true,false)
+	check(game.vehicle_id==7 and game.condition==68 and game.cash==49550,"Used hatchback price and condition")
+	game.drive.fuel=60
+	garage.service("Fuel")
+	check(game.drive.fuel==100 and game.cash==49529,"Refuel charges by amount")
+	garage.service("Paint")
+	garage.service("Wheels")
+	var worth=game.net_worth()
+	garage.selected=8
+	garage.market(false,false)
+	check(garage.stored.size()==1 and game.vehicle_id==8 and garage.value()>0,"Store car on purchase")
+	check(game.net_worth()==worth-game.Vehicle.COST[8]+game.resale(),"Stored equity retained")
+	game.save_game()
+	garage.stored.clear()
+	game.load_game()
+	garage.swap(0)
+	check(game.vehicle_id==7 and garage.paint==1 and garage.rim==1 and game.condition==68 and garage.stored[0][0]==8,"Swap restores saved wear and finish")
+	var before_trial=garage.active()
+	var before_cash=game.cash
+	var before_pose=game.player.position
+	garage.selected=2
+	garage.begin_trial()
+	var snapshot=FileAccess.get_file_as_string("user://empire.json")
+	check(game.driving and game.vehicle_id==2 and game.cash==before_cash,"Free test drive")
+	game.drive.fuel=50
+	game.save_game()
+	check(FileAccess.get_file_as_string("user://empire.json")==snapshot,"Loaner excluded from saved garage")
+	game.toggle_car()
+	check(not game.driving and before_trial==garage.active() and game.player.position==before_pose and game.cash==before_cash,"Restore vehicle after test drive")
+	garage.begin_trial()
+	garage.left=.01
+	game._process(.04)
+	check(not game.driving and before_trial==garage.active() and garage.trial.is_empty(),"Timed return")
+	garage.selected=3
+	var credit=game.resale()
+	garage.market(false,true)
+	check(game.vehicle_id==3 and game.cash==before_cash+credit-3300 and garage.stored.size()==1,"Apply trade-in once")
+	garage.selected=6
+	garage.market(false,true)
+	garage.service("Paint")
+	check(game.personal_car.get_node("Frame/Fairing").material_override.albedo_color==Color("086c76"),"Motorcycle customization")
 	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
 	for audio in [game.sound.effects,game.sound.splash,game.sound.wind,game.sound.gull,game.sound.room]: audio.stop()
 	game.foot_audio.stop()

@@ -223,6 +223,7 @@ func _ready() -> void:
 	sun_light = sun
 	world = Node3D.new()
 	add_child(world)
+	garage.g=self
 	build_oceanfront()
 	sound.setup(self)
 	motor.setup(self)
@@ -608,6 +609,7 @@ func close_phone() -> void:
 	if is_instance_valid(screen): screen.queue_free()
 
 func show_phone(page: String = "Home") -> void:
+	if not garage.trial.is_empty(): page="Trial"
 	life.close_portrait()
 	guiding = false
 	controls.reset()
@@ -624,7 +626,7 @@ func show_phone(page: String = "Home") -> void:
 		key(screen,Rect2(318,14,108,42),"Bye",close_phone)
 	else:
 		caption(screen,Rect2(25,14,390,40),"Millionaire   /   "+page,21,MINT)
-		key(screen,Rect2(457,14,122,42),"Resume" if page=="Home" else "Back",close_phone if page=="Home" else open_menu)
+		key(screen,Rect2(457,14,122,42),"Resume" if page in ["Home","Trial"] else "Back",close_phone if page in ["Home","Trial"] else open_menu)
 	var description := "%s   /   Day %d     •     Cash $%d     •     Net worth $%d" % [city_names[city],day,cash,net_worth()]
 	var items := {}
 	match page:
@@ -675,18 +677,9 @@ func show_phone(page: String = "Home") -> void:
 		"Settings":
 			description = "V11.2.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
 			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26,"Audio":"Audio","Controls":"Controls"}
-		"Garage":
-			description = "Atlantic Motors    /    Cash $%d"%cash
-			if car_owned:
-				description += "    /    %s  %d%%\nPurchase replaces your vehicle. Trade-in credit $%d."%[Vehicle.NAMES[vehicle_id],int(condition),resale()]
-			for i in Vehicle.COST.size():
-				if not car_owned or vehicle_id!=i: items["%s   $%d"%[Vehicle.NAMES[i],Vehicle.COST[i]]]=50+i
-			if car_owned:
-				items["Sell   $%d"%resale()]=48
-				items["Service   $%d"%(ceili(100-condition)*2)]=49
-				items["Locate vehicle"]=110
 		_:
-			description=life.page(page,items)
+			description=garage.page(page,items)
+			if description=="": description=life.page(page,items)
 	var index := 0
 	for label in items:
 		var rect := Rect2(24+280*(index%2),139+63*floori(index/2.0),273,54)
@@ -750,7 +743,7 @@ func net_worth() -> int:
 		if ventures[i]: value+=int(VENTURE_COST[i])+int(venture_stock[i])*int(VENTURE_SUPPLY[i])
 	for i in 2:
 		if local_owned[i]: value+=2000+i*500+int(local_stock[i])*15
-	return value+(900+kiosk_stock*8 if kiosk_owned else 0)+resale()
+	return value+(900+kiosk_stock*8 if kiosk_owned else 0)+resale()+garage.value()
 
 var route_grid: AStarGrid2D
 var route_points := PackedVector2Array()
@@ -941,6 +934,9 @@ func move_player_step(next: Vector3) -> void:
 
 func _process(dt: float) -> void:
 	if phone.visible: return
+	if not garage.trial.is_empty():
+		garage.left-=dt
+		if garage.left<=0.: garage.finish_trial()
 	frame_delta=minf(.2,dt)
 	clock += dt
 	shore.tick(dt)
@@ -1021,6 +1017,7 @@ func _process(dt: float) -> void:
 	personal_car.visible = car_owned and not interior
 	speedometer.visible = driving
 	car_button.text = "Exit" if interior else ("Park & exit" if driving else ("Enter vehicle" if car_owned and personal_car.position.distance_to(player.position)<=4 else ("Locate vehicle" if car_owned else "Garage")))
+	if not garage.trial.is_empty(): car_button.text="Return • %ds"%ceili(garage.left)
 	strain.visible=shore.stage==shore.REEL
 	if strain.visible:
 		strain.value=shore.tension*100.
@@ -1333,8 +1330,9 @@ func refresh() -> void:
 	if notice.text.is_empty(): notice.text="Welcome back. Explore the city and grow your empire."
 	update_mission()
 func save_game() -> void:
+	if not garage.trial.is_empty(): return
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"journal":life.history,"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
+	if f: f.store_string(JSON.stringify({"garage":garage.save_record(),"journal":life.history,"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -1368,6 +1366,7 @@ func load_game() -> void:
 		car_owned = bool(data.get("car_owned",false))
 		vehicle_id = clampi(int(data.get("vehicle_id",0)),0,Vehicle.COST.size()-1)
 		condition = clampf(float(data.get("condition",100)),0,100)
+		garage.load_record(data.get("garage",{}))
 		build_personal_car()
 		var park = data.get("parking",[])
 		if park is Array and park.size()==3 and park[0] is float and park[1] is float and park[2] is float:
@@ -2265,6 +2264,7 @@ func resale() -> int:
 	return int(Vehicle.COST[vehicle_id]*(0.35+0.0025*condition)) if car_owned else 0
 
 func deal(index: int) -> void:
+	if interior and life.inside==8: life.leave()
 	if driving or interior:
 		notice.text = "Park and leave the shop before trading."
 		return
@@ -2290,18 +2290,23 @@ func deal(index: int) -> void:
 		car_owned = true
 		vehicle_id = index
 		condition = 100
+		drive.fuel=100.
+		garage.paint=0
+		garage.rim=0
 		build_personal_car()
 		destination = 10
 		notice.text = "Collect your %s on 16th Street."%Vehicle.NAMES[index]
 	refresh()
 	save_game()
 
+var garage:=preload("res://garage.gd").new()
 var drive:=preload("res://driveline.gd").new()
 
 func build_personal_car() -> void:
 	if is_instance_valid(personal_car): personal_car.queue_free()
 	personal_car = vehicles.build(vehicle_id)
 	add_child(personal_car)
+	garage.custom()
 	contact_shadow(personal_car,0.44 if vehicle_id==6 else 1.05,1.68)
 	personal_car.rotation.y=PI
 	for curb in [0.0,-3.0,3.0,-6.0,6.0]:
@@ -2314,6 +2319,9 @@ func build_personal_car() -> void:
 	destinations[10] = personal_car.position
 
 func toggle_car() -> void:
+	if driving and not garage.trial.is_empty():
+		garage.finish_trial()
+		return
 	if interior: return
 	if driving:
 		for offset in [Vector3(-2,0,0),Vector3(2,0,0),Vector3(0,0,2),Vector3(0,0,-2)]:

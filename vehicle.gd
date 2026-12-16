@@ -72,12 +72,14 @@ func motorcycle() -> Node3D:
 		if row>0:
 			for j in 12:
 				var nxt:=(j+1)%12
-				shell.set_color(Color("212737") if row in [2,3] and j<6 else Color("be3724"))
+				shell.set_color(Color("212737") if row in [2,3] and j<6 else Color.WHITE)
 				for point in [previous[j],ring[j],ring[nxt],previous[j],ring[nxt],previous[nxt]]: shell.add_vertex(point)
 		previous=ring
 	shell.generate_normals()
 	var fairing:=part(bike,shell.commit(),Vector3.ZERO,Color.WHITE)
+	fairing.name="Fairing"
 	var paint:=fairing.material_override as StandardMaterial3D
+	paint.albedo_color=Color("be3724")
 	paint.vertex_color_use_as_albedo=true
 	paint.cull_mode=BaseMaterial3D.CULL_DISABLED
 	paint.metallic=.32
