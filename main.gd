@@ -123,6 +123,7 @@ var portfolio_dialog: AcceptDialog
 var walkers: Array[Node3D] = []
 const Vehicle := preload("res://vehicle.gd")
 var vehicles := Vehicle.new()
+var avenue:=preload("res://avenue.gd").new()
 var cars: Array[Node3D] = []
 var clock := 0.0
 var materials: Dictionary = {}
@@ -232,6 +233,8 @@ func _ready() -> void:
 	add_child(engine)
 	add_child(traffic_audio)
 	traffic_audio.stream=engine.stream
+	traffic_audio.unit_size=6
+	traffic_audio.max_distance=29
 	traffic_audio.volume_db=-60
 	traffic_audio.play()
 	build_local_storefronts()
@@ -286,6 +289,7 @@ func _ready() -> void:
 		contact_shadow(car,1.05,1.75)
 		cars.append(car)
 		car.rotation.y = PI if i%2==0 else 0.0
+	avenue.setup(self)
 	camera = Camera3D.new()
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
@@ -1037,40 +1041,7 @@ func _process(dt: float) -> void:
 	if map_elapsed >= 0.18:
 		map_elapsed = 0.0
 		map_view.queue_redraw()
-	for i in range(walkers.size()):
-		var walker := walkers[i]
-		var pace := 0.8+i*0.03
-		var forward := -walker.basis.z
-		walker.position = Vector3(3.83 if i%2==0 else -3.83,0,fposmod(clock*pace*forward.z+i*23.25+4,372)-192)
-		walker.visible = not interior and walker.position.distance_squared_to(player.position) < (625.0 if graphics_mode == 0 else 3025.0) and life.routine(i)
-		if walker.visible:
-			animate_person(walker,true,pace)
-	var nearest_engine := 18.0
-	for i in range(cars.size()):
-		var car := cars[i]
-		var junction := absf(car.position.z-roundf(car.position.z/12.0)*12.0)
-		var pace := 2.15 if junction<2 else 4.1
-		var target := car.position-car.basis.z*pace*minf(dt,0.15)
-		target.z = fposmod(target.z+192,372)-192
-		var blocked := not interior and target.distance_squared_to(player.position)<3.4
-		if not interior and junction<2.5:
-			for w in walkers:
-				if w.visible and w.position.distance_squared_to(target)<2.4:
-					blocked=true
-					break
-		if car_owned and absf(target.x-personal_car.position.x)<1.43 and absf(target.z-personal_car.position.z)<2.76: blocked=true
-		for other in cars:
-			if car!=other and target.x==other.position.x and (other.position.z-target.z)*(-car.basis.z.z)>0 and absf(other.position.z-target.z)<3.5: blocked=true
-		if not blocked:
-			var advance := (target-car.position).dot(-car.basis.z)
-			if car.visible and absf(advance)<2.0: Vehicle.roll(car,advance)
-			car.position = target
-		elif car.visible: Vehicle.roll(car,0,0,true)
-		car.visible = not interior and car.position.distance_squared_to(player.position)<view_limit*view_limit
-		if car.visible: Vehicle.detail_level(car,car.position.distance_squared_to(player.position)<(324. if graphics_mode==0 else 961.))
-		if car.visible and not blocked: nearest_engine=minf(nearest_engine,car.position.distance_to(player.position))
-	traffic_audio.volume_db=lerpf(traffic_audio.volume_db,-60.0 if interior or driving else -25.0-nearest_engine*1.9,minf(1,dt*5))
-	traffic_audio.pitch_scale=1.45-nearest_engine*0.021
+	avenue.tick(dt,night)
 	if interior:
 		player.position.x = clampf(player.position.x,-6,6)
 		player.position.z = clampf(player.position.z,-5,5)
@@ -2267,7 +2238,9 @@ func travel_blocked(p: Vector2) -> bool:
 		var offset:=p-Vector2(w.position.x,w.position.z)
 		if w.visible and offset.length_squared()<1.69 and offset.length_squared()<Vector2(player.position.x-w.position.x,player.position.z-w.position.z).length_squared():
 			return true
-	for car in cars:
+	for i in cars.size():
+		if not avenue.in_service(i): continue
+		var car:=cars[i]
 		var delta := p-Vector2(car.position.x,car.position.z)
 		if absf(delta.x)<1.55 and absf(delta.y)<3.39:
 			var current:=Vector2(player.position.x-car.position.x,player.position.z-car.position.z)
@@ -2286,7 +2259,7 @@ var road_speed := 0.0
 var steering := 0.0
 var braking := false
 var engine := AudioStreamPlayer.new()
-var traffic_audio := AudioStreamPlayer.new()
+var traffic_audio := AudioStreamPlayer3D.new()
 
 func resale() -> int:
 	return int(Vehicle.COST[vehicle_id]*(0.35+0.0025*condition)) if car_owned else 0
