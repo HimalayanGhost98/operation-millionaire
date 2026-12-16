@@ -631,8 +631,89 @@ func run() -> void:
 	avenue.tick(.1,true)
 	check(avenue.state(0)==0 and game.cars[0].position.z>-4.05,"Traffic resumes on green")
 	check(not avenue.in_service(1) and not game.cars[1].visible,"Nighttime traffic reduction")
+	game.controls.reset()
+	game.zoom=1.
+	var fixed_map=game.map_zoom
+	for i in 2:
+		var pinch=InputEventScreenTouch.new()
+		pinch.index=11+i
+		pinch.pressed=true
+		pinch.position=Vector2(400+80*i,294)
+		game._input(pinch)
+	drag.index=12
+	drag.position=Vector2(520,294)
+	game._input(drag)
+	check(game.zoom<.71 and game.map_zoom==fixed_map,"Scene pinch independent of minimap")
+	game.controls.reset()
+	game.life.state.stick=2
+	game.life.state.reach=2
+	game.controls.layout()
+	game.controls.update()
+	check(not game.joystick.get_global_rect().intersects(game.notice.get_global_rect()),"Largest stick clears notices")
+	var after_zoom=game.zoom
+	game.view.rotate(game,Vector2(50,10))
+	var original_yaw=game.yaw
+	game.view.orbit(game,.02)
+	check(absf(original_yaw-game.yaw)>.02 and game.view.drag.length()>.02 and game.zoom==after_zoom,"Look applies gradually without changing zoom")
+	# Use the same wall as the on-foot collision test and the open lot across the road.
+	var wall_target=Vector3(-6,1.5,-6)
+	var wall=game.view.clearance(game,Vector3(-4,1.5,-6),wall_target)
+	check(game.blocked_at(Vector2(wall_target.x,wall_target.z)) and wall.x>=-4.2 and not game.blocked_at(Vector2(wall.x,wall.z)),"Camera stays on street side of wall")
+	var open_target=Vector3(-6,1.5,6)
+	check(game.view.clearance(game,Vector3(-4,1.5,6),open_target)==open_target,"Open camera path remains unobstructed")
+	game.city=0
+	game.owned=true
+	game.stock=0
+	game.deal(4)
+	game.personal_car.position=Vector3(-14,0,-12)
+	game.site_action(2)
+	check(game.stock==12,"Van pickup at wholesale")
+	game.personal_car.position.z=33
+	game.site_action(2)
+	check(game.stock==22,"Remote van gives no extra goods")
+	var drive=game.drive
+	game.condition=100.
+	game.market_event=0
+	drive.reset()
+	game.road_speed=0.
+	for i in 80: drive.step(game,Vector2.UP,.025)
+	var van_speed=game.road_speed
+	game.deal(2)
+	drive.reset()
+	game.road_speed=0.
+	for i in 80: drive.step(game,Vector2.UP,.025)
+	check(game.road_speed>van_speed*1.5 and drive.gear>=3,"Sport GT outruns the van and shifts up")
+	var pre_steer=game.player.rotation.y
+	for i in 12: drive.step(game,Vector2(1,-1),.025)
+	var steering_fast=absf(game.steering)
+	check(game.player.rotation.y<pre_steer and steering_fast<.35,"High-speed steering limit")
+	check(drive.skid>0 and absf(drive.spring.z)>.01,"Lateral tire slip and chassis roll")
+	drive.handbrake=true
+	drive.step(game,Vector2.RIGHT,.025)
+	check(drive.skid>=.55 and game.braking,"Controlled skid under hard braking")
+	drive.collide(game)
+	check(game.condition<100 and game.road_speed<4.4,"Impact absorbs speed and damages car")
+	var after_hit=game.condition
+	game.road_speed=6.
+	drive.collide(game)
+	check(game.condition==after_hit,"No repeated damage from one impact")
+	drive.reset()
+	game.road_speed=.1
+	drive.step(game,Vector2.DOWN,.025)
+	check(game.road_speed==0 and drive.reverse_delay>0.,"Stop before engaging reverse")
+	for i in 18: drive.step(game,Vector2(1,1),.025)
+	check(game.road_speed<0 and absf(game.steering)>steering_fast,"Greater steering lock at parking speeds")
+	drive.fuel=0.
+	game.road_speed=0.
+	for i in 60: drive.step(game,Vector2.UP,.025)
+	check(game.road_speed==0,"Empty tank cannot propel car")
+	game.life.restore({"buttons":20,"run":8,"buzz":3,"gain":55,"shoulder":-8})
+	var valid_items={}
+	game.controls.menu(valid_items)
+	check(valid_items.size()==9 and game.life.state.shoulder==0,"Constrain imported control settings")
 	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
 	for audio in [game.sound.effects,game.sound.splash,game.sound.wind,game.sound.gull,game.sound.room]: audio.stop()
+	for audio in [game.engine,game.motor.road,game.motor.exhaust,game.motor.horn,game.motor.slide,game.motor.event]: audio.stop()
 	game.foot_audio.stop()
 	game.coast_audio.stop()
 	game.traffic_audio.stop()
