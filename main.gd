@@ -24,6 +24,8 @@ var browsing_pause := 0.0
 # City boutiques 0–2 and local branches 3–4. Already-paid counter sales.
 var shop_day_units := [0,0,0,0,0]
 var shop_day_revenue := 0
+var shop_background_elapsed := 0.0
+const SHOP_SALE_INTERVAL := 24.0
 var last_revenue := 0
 var last_expenses := 0
 var last_sales := 0
@@ -634,7 +636,7 @@ func show_phone(page: String = "Home") -> void:
 			description="Asking $1,500    /    Rent $15 per day   /   Cash $%d\nStock costs $%d per 10 items. Your retail price is $%d."%[cash,wholesale_cost(),price]
 			items={"Purchase • $1,500":38,"Check financing":"Bank","Review demand":21,"Find work":100,"Tour boutique":tour_shop}
 		"Businesses":
-			description = "Sales %d   /   Revenue $%d   /   Costs $%d   /   Rep %d\nBoutique • $1,500 purchase, $15 daily rent, $45 per employee" % [last_sales,last_revenue,last_expenses,reputation]
+			description = "Last close: %d sales / $%d revenue / $%d costs\nToday: %d items / $%d paid revenue • Rep %d" % [last_sales,last_revenue,last_expenses,int(shop_day_units[0])+int(shop_day_units[1])+int(shop_day_units[2])+int(shop_day_units[3])+int(shop_day_units[4]),shop_day_revenue,reputation]
 			items={"Portfolio":14,"New businesses":32,"Enter or exit shop":5,"Upgrade boutique":19,"Hire staff • $300":11,"Marketing • $50":4,"Interior palette":20,"Market report":21,"Inventory":"Inventory","Route to boutique":101}
 		"Inventory":
 			description = "Apparel   %d × $%d    /    Beach goods   %d\nCoffee supplies   %d     Bikes   %d     Food supplies   %d" % [stock,price,kiosk_stock,venture_stock[0],venture_stock[1],venture_stock[2]]
@@ -981,6 +983,50 @@ func daily_shop_target(index: int, demand: float) -> int:
 	var base := maxi(0,int((12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0))*demand)) if staff else maxi(0,int(2*demand))
 	return base+int(shop_levels[city])*2+(int(training[city])*2 if staff else 0)+(roundi(5*demand) if promotion and campaign_city==city else 0)
 
+# All paid boutique transactions share this ledger, whether visible or simulated.
+func record_shop_sale(index: int) -> bool:
+	if index<0 or index>=5: return false
+	if index>=3:
+		var local := index-3
+		if not local_owned[local] or int(local_stock[local])<=0: return false
+		local_stock[local]-=1
+		local_profit[local]+=price
+	elif index==city:
+		if not owned or stock<=0: return false
+		stock-=1
+	else:
+		if not branches[index] or int(inventory[index])<=0: return false
+		inventory[index]-=1
+	cash+=price
+	total_sales+=1
+	shop_day_units[index]+=1
+	shop_day_revenue+=price
+	return true
+
+func background_shop_sale(index: int) -> bool:
+	if index<0 or index>=5: return false
+	# Never simulate a sale in the store whose customers are being rendered.
+	if interior and life.inside<0 and not touring and index==checkout_shop_index(): return false
+	var has_staff: bool = bool(local_staff[index-3]) if index>=3 else (staff if index==city else bool(employees[index]))
+	if not has_staff or int(shop_day_units[index])>=daily_shop_target(index,market_demand()): return false
+	return record_shop_sale(index)
+
+func tick_background_shops(dt: float) -> void:
+	# No offline catch-up or burst sales after a suspended browser tab.
+	if night_override or fposmod(clock+life.phase_offset,180.0)>=135.0:
+		shop_background_elapsed=0.0
+		return
+	shop_background_elapsed+=clampf(dt,0.0,0.25)
+	if shop_background_elapsed<SHOP_SALE_INTERVAL: return
+	shop_background_elapsed=0.0
+	var sold := 0
+	for index in range(5):
+		if background_shop_sale(index): sold+=1
+	if sold>0:
+		notice.text="Staff sales • %d items • +$%d" % [sold,sold*price]
+		refresh()
+		save_game()
+
 func complete_checkout(by_employee: bool = false) -> bool:
 	if not interior or touring or not customer_ready or customer_stage!=1 or checkout_stock()<=0:
 		return false
@@ -995,16 +1041,9 @@ func complete_checkout(by_employee: bool = false) -> bool:
 	customer_stage=2
 	employee_checkout_elapsed=0.0
 	if not by_employee: counter_sales+=1
-	if active_local>=0:
-		local_stock[active_local]-=1
-		local_profit[active_local]+=price
-	else:
-		stock-=1
+	if not record_shop_sale(index): return false
+	if active_local<0:
 		life.state.regulars=mini(9,life.state.regulars+1)
-	cash+=price
-	total_sales+=1
-	shop_day_units[index]+=1
-	shop_day_revenue+=price
 	sound.play(sound.receipt)
 	notice.text="+$%d • %s" % [price,"Employee sale" if by_employee else "Customer served"]
 	refresh()
@@ -1063,6 +1102,7 @@ func move_player_step(next: Vector3) -> void:
 func _process(dt: float) -> void:
 	if phone.visible: return
 	clock += dt
+	tick_background_shops(dt)
 	shore.tick(dt)
 	beach.tick(dt)
 	if notice.text!=shown_notice:
@@ -1421,9 +1461,9 @@ func site_action(site:int) -> void:
 	refresh()
 	save_game()
 func end_day(show_message: bool = true) -> void:
+	var demand := market_demand()
 	day+=1
 	life.next_day()
-	var demand := market_demand()
 	var sales := mini(stock,maxi(0,daily_shop_target(city,demand)-int(shop_day_units[city]))) if owned else 0
 	stock-=sales
 	total_sales+=sales
@@ -1497,6 +1537,7 @@ func end_day(show_message: bool = true) -> void:
 	counter_sales=0
 	shop_day_units=[0,0,0,0,0]
 	shop_day_revenue=0
+	shop_background_elapsed=0.0
 	daily_paid=false
 	if show_message: notice.text="Sales $%d   Costs $%d   /   %s" % [last_revenue,last_expenses,NEWS[market_event]]
 	refresh()
@@ -1595,6 +1636,7 @@ func load_game() -> void:
 			for i in range(5):
 				shop_day_units[i]=maxi(0,int(saved_units[i]))
 		shop_day_revenue=maxi(0,int(data.get("shop_day_revenue",0)))
+		shop_background_elapsed=0.0
 		daily_paid=bool(data.get("daily_paid",false))
 		promotion=bool(data.get("promotion",false))
 		campaign_city=clampi(int(data.get("campaign_city",0)),0,2)
