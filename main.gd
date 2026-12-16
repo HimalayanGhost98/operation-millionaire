@@ -15,6 +15,17 @@ var customer_wait := 0.0
 var shop_employee: Node3D
 var display_items: Array[Node3D] = []
 var customer_ready := false
+var employee_checkout_elapsed := 0.0
+var waiting_customer: Node3D
+var checkout_parcel: Node3D
+var waiting_stage := 0
+var waiting_pause := 0.0
+var browsing_pause := 0.0
+# City boutiques 0–2 and local branches 3–4. Already-paid counter sales.
+var shop_day_units := [0,0,0,0,0]
+var shop_day_revenue := 0
+var shop_background_elapsed := 0.0
+const SHOP_SALE_INTERVAL := 24.0
 var last_revenue := 0
 var last_expenses := 0
 var last_sales := 0
@@ -366,7 +377,7 @@ func gait_for(n:Node3D):
 var frame_delta:=.016
 func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
 	var gait=gait_for(n)
-	if n==shop_employee and not moving:
+	if n==shop_employee and not moving and customer_ready:
 		gait.special("Idle_Talking")
 	elif n==player:
 		gait.move(speed,frame_delta,motion)
@@ -658,7 +669,7 @@ func show_phone(page: String = "Home") -> void:
 			description="Asking $1,500    /    Rent $15 per day   /   Cash $%d\nStock costs $%d per 10 items. Your retail price is $%d."%[cash,wholesale_cost(),price]
 			items={"Purchase • $1,500":38,"Check financing":"Bank","Review demand":21,"Find work":100,"Tour boutique":tour_shop}
 		"Businesses":
-			description = "Sales %d   /   Revenue $%d   /   Costs $%d   /   Rep %d\nBoutique • $1,500 purchase, $15 daily rent, $45 per employee" % [last_sales,last_revenue,last_expenses,reputation]
+			description = "Last close: %d sales / $%d revenue / $%d costs\nToday: %d items / $%d paid revenue • Rep %d" % [last_sales,last_revenue,last_expenses,int(shop_day_units[0])+int(shop_day_units[1])+int(shop_day_units[2])+int(shop_day_units[3])+int(shop_day_units[4]),shop_day_revenue,reputation]
 			items={"Portfolio":14,"New businesses":32,"Enter or exit shop":5,"Upgrade boutique":19,"Hire staff • $300":11,"Marketing • $50":4,"Interior palette":20,"Market report":21,"Inventory":"Inventory","Route to boutique":101}
 		"Inventory":
 			description = "Apparel   %d × $%d    /    Beach goods   %d\nCoffee supplies   %d     Bikes   %d     Food supplies   %d" % [stock,price,kiosk_stock,venture_stock[0],venture_stock[1],venture_stock[2]]
@@ -883,35 +894,200 @@ func daily_action(id: int) -> void:
 	refresh()
 	save_game()
 
+func reset_waiting_customer() -> void:
+	waiting_stage=0
+	waiting_pause=0.0
+	waiting_customer.position=Vector3(-0.8,0,5.1)
+	waiting_customer.hide()
+
 func reset_customers() -> void:
+	employee_checkout_elapsed=0.0
 	customer_ready=false
 	customer_stage=0
 	customer_wait=0
+	browsing_pause=0
 	shop_customer.position=Vector3(0,0,5.1)
 	shop_customer.show()
+	reset_waiting_customer()
+	checkout_parcel.hide()
+
+func walk_shopper(n: Node3D,target: Vector3,dt: float) -> bool:
+	var delta := target-n.position
+	if delta.length()<=0.12:
+		n.position=target
+		animate_person(n,false)
+		return true
+	n.position=n.position.move_toward(target,dt*2.1)
+	n.rotation.y=lerp_angle(n.rotation.y,atan2(-delta.x,-delta.z),minf(1,dt*12))
+	animate_person(n,true,2.1)
+	return false
+
+func update_waiting_customer(dt: float) -> void:
+	# A second shopper browses a separate rack, then waits behind the active sale.
+	if not waiting_customer.visible:
+		if customer_stage!=1 or checkout_stock()<2: return
+		waiting_customer.show()
+		waiting_stage=0
+	var stops := [Vector3(-0.8,0,0.4),Vector3(-3.7,0,0.4),Vector3(-3.7,0,-0.65),Vector3(-3.7,0,0.4),Vector3(1.9,0,1.4)]
+	if waiting_stage>=stops.size():
+		waiting_customer.rotation.y=lerp_angle(waiting_customer.rotation.y,-PI*.5,minf(1,dt*8))
+		animate_person(waiting_customer,false)
+		return
+	var target: Vector3=stops[waiting_stage]
+	if not walk_shopper(waiting_customer,target,dt): return
+	if waiting_stage==2:
+		waiting_customer.rotation.y=0.0
+		waiting_pause+=dt
+		if waiting_pause<1.4: return
+	waiting_stage+=1
 
 func serve_queue(dt: float) -> void:
-	# Keep the aisle west of the checkout clear on entry and departure.
-	var stops := [Vector3(0,0,0.4),Vector3(4.6,0,1.35),Vector3(0,0,0.4),Vector3(0,0,5.1)]
-	customer_wait = maxf(0.0,customer_wait-dt)
+	# Preserve stage 1 as the single billable checkout and 2/3 as departure.
+	# Stages 4–6 are an explicit rack visit before approaching the register.
+	update_waiting_customer(dt)
+	customer_wait=maxf(0.0,customer_wait-dt)
 	if customer_wait>0: return
 	shop_customer.show()
-	var target: Vector3 = stops[customer_stage]
-	var delta := target-shop_customer.position
-	var moving := delta.length()>0.12
-	if moving:
-		shop_customer.position = shop_customer.position.move_toward(target,dt*2.1)
-		shop_customer.rotation.y = lerp_angle(shop_customer.rotation.y,atan2(-delta.x,-delta.z),minf(1,dt*12))
-	elif customer_stage==1:
-		customer_ready=true
-		shop_customer.rotation.y=PI
-	elif customer_stage==3:
-		customer_stage=0
-		shop_customer.hide()
-		customer_wait=0.65
+	var stops := [Vector3(0,0,0.4),Vector3(4.6,0,1.35),Vector3(0,0,0.4),Vector3(0,0,5.1),Vector3(0,0,-0.65),Vector3(0,0,-0.65),Vector3(0,0,0.4)]
+	var target: Vector3=stops[customer_stage]
+	if not walk_shopper(shop_customer,target,dt): return
+	match customer_stage:
+		0: customer_stage=4
+		4:
+			customer_stage=5
+			browsing_pause=0.0
+		5:
+			shop_customer.rotation.y=0.0
+			browsing_pause+=dt
+			if browsing_pause>=1.4: customer_stage=6
+		6: customer_stage=1
+		1:
+			customer_ready=true
+			shop_customer.rotation.y=PI
+		2: customer_stage=3
+		3:
+			# Promote the actual waiting shopper rather than charging two NPCs.
+			if waiting_customer.visible and waiting_stage>=5:
+				var departed := shop_customer
+				shop_customer=waiting_customer
+				waiting_customer=departed
+				reset_waiting_customer()
+				customer_stage=1
+			else:
+				customer_stage=0
+				shop_customer.hide()
+				customer_wait=0.65
+
+func update_shop_employee(dt: float) -> void:
+	shop_employee.visible=staffed_checkout()
+	checkout_parcel.visible=customer_ready and checkout_stock()>0
+	if not shop_employee.visible: return
+	var target := Vector3(4,0,4.1)
+	if not customer_ready:
+		# Check supplies behind the register without walking through the counter.
+		target.x=3.0 if fposmod(clock,8.0)<4.0 else 4.0
+	if walk_shopper(shop_employee,target,dt):
+		shop_employee.rotation.y=lerp_angle(shop_employee.rotation.y,0.0,minf(1,dt*8))
+	# Only start the employee checkout timer once the employee reaches the register.
+	if not customer_ready or shop_employee.position.distance_to(Vector3(4,0,4.1))<=0.15:
+		update_employee_checkout(dt)
+
+func checkout_shop_index() -> int:
+	return 3+active_local if active_local>=0 else city
+
+func staffed_checkout() -> bool:
+	return bool(local_staff[active_local]) if active_local>=0 else staff
+
+func checkout_stock() -> int:
+	return int(local_stock[active_local]) if active_local>=0 else stock
+
+func daily_shop_target(index: int, demand: float) -> int:
+	if index>=3:
+		return maxi(0,int(5*demand)) if local_staff[index-3] else 0
+	if index!=city:
+		return (4+int(training[index])*2 if employees[index] else 0)+(roundi(5*demand) if promotion and campaign_city==index else 0)
+	var base := maxi(0,int((12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0))*demand)) if staff else maxi(0,int(2*demand))
+	return base+int(shop_levels[city])*2+(int(training[city])*2 if staff else 0)+(roundi(5*demand) if promotion and campaign_city==city else 0)
+
+# All paid boutique transactions share this ledger, whether visible or simulated.
+func record_shop_sale(index: int) -> bool:
+	if index<0 or index>=5: return false
+	if index>=3:
+		var local := index-3
+		if not local_owned[local] or int(local_stock[local])<=0: return false
+		local_stock[local]-=1
+		local_profit[local]+=price
+	elif index==city:
+		if not owned or stock<=0: return false
+		stock-=1
 	else:
-		customer_stage+=1
-	animate_person(shop_customer,moving,2.1)
+		if not branches[index] or int(inventory[index])<=0: return false
+		inventory[index]-=1
+	cash+=price
+	total_sales+=1
+	shop_day_units[index]+=1
+	shop_day_revenue+=price
+	return true
+
+func background_shop_sale(index: int) -> bool:
+	if index<0 or index>=5: return false
+	# Never simulate a sale in the store whose customers are being rendered.
+	if interior and life.inside<0 and not touring and index==checkout_shop_index(): return false
+	var has_staff: bool = bool(local_staff[index-3]) if index>=3 else (staff if index==city else bool(employees[index]))
+	if not has_staff or int(shop_day_units[index])>=daily_shop_target(index,market_demand()): return false
+	return record_shop_sale(index)
+
+func tick_background_shops(dt: float) -> void:
+	# No offline catch-up or burst sales after a suspended browser tab.
+	if night_override or not garage.trial.is_empty() or fposmod(clock+life.phase_offset,180.0)>=135.0:
+		shop_background_elapsed=0.0
+		return
+	shop_background_elapsed+=clampf(dt,0.0,0.25)
+	if shop_background_elapsed<SHOP_SALE_INTERVAL: return
+	shop_background_elapsed=0.0
+	var sold := 0
+	for index in range(5):
+		if background_shop_sale(index): sold+=1
+	if sold>0:
+		notice.text="Staff sales • %d items • +$%d" % [sold,sold*price]
+		refresh()
+		save_game()
+
+func complete_checkout(by_employee: bool = false) -> bool:
+	if not interior or touring or not customer_ready or customer_stage!=1 or checkout_stock()<=0:
+		return false
+	if active_local>=0:
+		if not local_owned[active_local]: return false
+	elif not owned: return false
+	var index := checkout_shop_index()
+	if by_employee and (not staffed_checkout() or int(shop_day_units[index])>=daily_shop_target(index,market_demand())):
+		return false
+	# Claim the customer before updating money or inventory.
+	customer_ready=false
+	customer_stage=2
+	employee_checkout_elapsed=0.0
+	if not by_employee: counter_sales+=1
+	if not record_shop_sale(index): return false
+	if active_local<0:
+		life.state.regulars=mini(9,life.state.regulars+1)
+	sound.play(sound.receipt)
+	notice.text="+$%d • %s" % [price,"Employee sale" if by_employee else "Customer served"]
+	refresh()
+	save_game()
+	return true
+
+func update_employee_checkout(dt: float) -> void:
+	if not customer_ready or not staffed_checkout():
+		employee_checkout_elapsed=0.0
+		return
+	employee_checkout_elapsed+=dt
+	if employee_checkout_elapsed>=2.0:
+		if complete_checkout(true): return
+		# A customer can leave without buying; never charge for unavailable stock.
+		if employee_checkout_elapsed>=4.0:
+			customer_ready=false
+			customer_stage=2
+			employee_checkout_elapsed=0.0
 
 func boutique_door() -> Vector3:
 	return sites[1] + Vector3(4,0,0)
@@ -965,6 +1141,7 @@ func _process(dt: float) -> void:
 			if player.position.distance_to(personal_car.position)>1.:
 				move_player_step(player.position+shift*frame_delta*2.5)
 	clock += dt
+	if garage.trial.is_empty(): tick_background_shops(dt)
 	shore.tick(dt)
 	beach.tick(dt)
 	if notice.text!=shown_notice:
@@ -1081,16 +1258,16 @@ func _process(dt: float) -> void:
 			return
 		if touring:
 			shop_customer.hide()
+			waiting_customer.hide()
+			checkout_parcel.hide()
 			shop_employee.hide()
 			for item in display_items: item.show()
 			action.text="Exit preview"
 			action.disabled=false
 			return
 		serve_queue(dt)
+		update_shop_employee(dt)
 		premium_display.visible = active_local<0 and int(shop_levels[city])>=2
-		shop_employee.rotation.y = sin(clock*1.4)*0.25
-		animate_person(shop_employee,false)
-		shop_employee.visible = local_staff[active_local] if active_local>=0 else staff
 		upgrade_display.visible = active_local<0 and int(shop_levels[city])>0
 		var theme_color: Color = [Color("648e88"),Color("b78c71"),Color("34465d")][int(shop_themes[city])]
 		if active_local>=0: theme_color = Color("b78c71") if active_local==0 else Color("34465d")
@@ -1100,7 +1277,7 @@ func _process(dt: float) -> void:
 			display_items[j].visible = j<(int(local_stock[active_local]) if active_local>=0 else stock)
 		var at_exit := player.position.distance_to(Vector3(0,0,4.6)) < 1.4
 		var at_counter := player.position.distance_to(Vector3(4,0,1.8)) < 1.8
-		action.text = "Exit boutique" if at_exit else ("Go to checkout" if not at_counter else ("Serve customer" if customer_ready else "Customer browsing..."))
+		action.text = "Exit boutique" if at_exit else ("Go to checkout" if not at_counter else (("Help at checkout" if staffed_checkout() else "Serve customer") if customer_ready else "Customer browsing..."))
 		action.disabled = not at_exit and (not at_counter or not customer_ready)
 		return
 	if driving:
@@ -1176,23 +1353,8 @@ func interact() -> void:
 			menu_action(5)
 			return
 		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or not customer_ready: return
-		if (int(local_stock[active_local]) if active_local>=0 else stock) > 0:
-			customer_stage=2
-			counter_sales+=1
-			customer_ready = false
-			if active_local>=0:
-				local_stock[active_local]-=1
-				local_profit[active_local]+=price
-			else:
-				stock -= 1
-				life.state.regulars=mini(9,life.state.regulars+1)
-			cash += price
-			total_sales += 1
-			sound.play(sound.receipt)
-			notice.text = "Customer served!"
-		else: notice.text = "Out of stock. Restock from menu."
-		refresh()
-		save_game()
+		if not complete_checkout():
+			notice.text="Out of stock. Restock from menu."
 		return
 	var venture_idx := nearby_venture()
 	if venture_idx>=0:
@@ -1259,25 +1421,24 @@ func site_action(site:int) -> void:
 	refresh()
 	save_game()
 func end_day(show_message: bool = true) -> void:
+	var demand := market_demand()
 	day+=1
 	life.next_day()
-	var demand := market_demand()
-	var sales := mini(stock, maxi(0, int((12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0))*demand)) if staff else maxi(0,int(2*demand))) if owned else 0
-	sales = mini(stock,sales+int(shop_levels[city])*2+(int(training[city])*2 if staff else 0)+(roundi(5*demand) if promotion and campaign_city==city else 0)) if owned else 0
+	var sales := mini(stock,maxi(0,daily_shop_target(city,demand)-int(shop_day_units[city]))) if owned else 0
 	stock-=sales
 	total_sales+=sales
 	rival = clampi(rival + randi_range(-3,4) - int(reputation/10.0),5,90)
 	savings += int(savings*0.0001)
 	var expenses := 20 + (45 if staff else 0) + (15 if owned else 0)
-	last_revenue = sales*price
+	last_revenue = sales*price+shop_day_revenue
 	last_expenses = expenses+int(ceil(debt*0.0005))
 	last_sales = sales
-	cash+=last_revenue-last_expenses
+	for units in shop_day_units: last_sales+=int(units)
+	cash+=sales*price-last_expenses
 	life.settle()
 	for i in range(3):
 		if i != city and branches[i]:
-			var remote_sales := mini(int(inventory[i]),4+int(training[i])*2 if employees[i] else 0)
-			if promotion and campaign_city==i: remote_sales=mini(int(inventory[i]),remote_sales+roundi(5*demand))
+			var remote_sales := mini(int(inventory[i]),maxi(0,daily_shop_target(i,demand)-int(shop_day_units[i])))
 			inventory[i] -= remote_sales
 			cash += remote_sales*price-15-(45 if employees[i] else 0)
 			total_sales += remote_sales
@@ -1286,7 +1447,7 @@ func end_day(show_message: bool = true) -> void:
 			last_expenses += 15+(45 if employees[i] else 0)
 	for i in range(2):
 		if local_owned[i]:
-			var local_sold := mini(int(local_stock[i]),maxi(0,int(5*demand)) if local_staff[i] else 0)
+			var local_sold := mini(int(local_stock[i]),maxi(0,daily_shop_target(i+3,demand)-int(shop_day_units[i+3])))
 			local_stock[i] -= local_sold
 			var net := local_sold*price-15-(45 if local_staff[i] else 0)
 			cash += net
@@ -1334,6 +1495,9 @@ func end_day(show_message: bool = true) -> void:
 	market_event = randi_range(1,3) if randf()<0.4 else 0
 	promotion=false
 	counter_sales=0
+	shop_day_units=[0,0,0,0,0]
+	shop_day_revenue=0
+	shop_background_elapsed=0.0
 	daily_paid=false
 	if show_message: notice.text="Sales $%d   Costs $%d   /   %s" % [last_revenue,last_expenses,NEWS[market_event]]
 	refresh()
@@ -1365,7 +1529,7 @@ func refresh() -> void:
 func save_game() -> void:
 	if not garage.trial.is_empty(): return
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"garage":garage.save_record(),"journal":life.history,"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
+	if f: f.store_string(JSON.stringify({"garage":garage.save_record(),"journal":life.history,"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"shop_day_units":shop_day_units,"shop_day_revenue":shop_day_revenue,"daily_paid":daily_paid}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -1428,6 +1592,13 @@ func load_game() -> void:
 		orders=venture_values(data.get("orders",[]),0)
 		market_event=clampi(int(data.get("market_event",0)),0,3)
 		counter_sales=maxi(0,int(data.get("counter_sales",0)))
+		shop_day_units=[0,0,0,0,0]
+		var saved_units: Variant = data.get("shop_day_units",[])
+		if saved_units is Array and saved_units.size()==5:
+			for i in range(5):
+				shop_day_units[i]=maxi(0,int(saved_units[i]))
+		shop_day_revenue=maxi(0,int(data.get("shop_day_revenue",0)))
+		shop_background_elapsed=0.0
 		daily_paid=bool(data.get("daily_paid",false))
 		promotion=bool(data.get("promotion",false))
 		campaign_city=clampi(int(data.get("campaign_city",0)),0,2)
@@ -2230,6 +2401,14 @@ func build_shop_details() -> void:
 	person(shop_employee,true)
 	shop_employee.position = Vector3(4,0,4.1)
 	shop_employee.hide()
+	waiting_customer=Node3D.new()
+	room.add_child(waiting_customer)
+	person(waiting_customer,true)
+	reset_waiting_customer()
+	checkout_parcel=Node3D.new()
+	room.add_child(checkout_parcel)
+	cube(Vector3(3.55,1.29,2.8),Vector3(.42,.12,.32),Color("648e88"),checkout_parcel)
+	checkout_parcel.hide()
 	upgrade_display = Node3D.new()
 	room.add_child(upgrade_display)
 	cube(Vector3(-5.9,0.65,1),Vector3(0.65,1.3,2),Color("91694d"),upgrade_display)
