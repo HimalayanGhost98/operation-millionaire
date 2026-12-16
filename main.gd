@@ -83,6 +83,8 @@ var shown_notice := ""
 var notice_seconds := 0.0
 var action: Button
 var direction := Vector2.ZERO
+var cabin:=preload("res://cockpit.gd").new()
+var motor:=preload("res://motor_sound.gd").new()
 var controls:=preload("res://touch_controls.gd").new()
 var joystick: Control
 var knob: Panel
@@ -222,6 +224,8 @@ func _ready() -> void:
 	add_child(world)
 	build_oceanfront()
 	sound.setup(self)
+	motor.setup(self)
+	cabin.build(self)
 	engine.bus="Vehicles"
 	traffic_audio.bus="Vehicles"
 	engine.stream=preload("res://assets/coast/engine.wav")
@@ -538,7 +542,7 @@ func make_ui() -> void:
 	gps = caption(root,Rect2(775,168,160,32),"",14,MINT)
 	gps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gps.add_theme_stylebox_override("normal",tile(INK))
-	speedometer = caption(root,Rect2(712,322,216,51),"",18,MINT)
+	speedometer = caption(root,Rect2(347,24,259,51),"",18,MINT)
 	speedometer.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	speedometer.add_theme_stylebox_override("normal",tile(INK))
 	speedometer.hide()
@@ -973,6 +977,7 @@ func _process(dt: float) -> void:
 	sky.ambient_light_energy = lerpf(sky.ambient_light_energy,0.22 if night else 0.52,minf(dt,1.0))
 	view.orbit(self,dt)
 	var v := direction + Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+	v=controls.sample(v)
 	var move := Vector3(v.x,0,v.y).rotated(Vector3.UP,yaw)
 	if guiding:
 		if v.length() > 0.1 or driving or interior:
@@ -1021,6 +1026,8 @@ func _process(dt: float) -> void:
 	if shore.stage!=shore.READY: car_button.text="Stow rod"
 	controls.update()
 	view.frame(self,dt)
+	cabin.update()
+	motor.mix(frame_delta)
 	pier.overhead.visible=not (player.position.x>26 and player.position.x<32 and camera.position.x<26 and absf(camera.position.z-24)<3.2)
 	detail_timer -= dt
 	if detail_timer<=0 and not interior:
@@ -1592,6 +1599,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if not phone.visible and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_SPACE: motion.jump(self)
+		if event.keycode==KEY_H: motor.honk()
+		if event.keycode==KEY_L: drive.headlights=not drive.headlights
 		if event.keycode==KEY_C and motion.on_foot(self): motion.crouch=not motion.crouch
 	if event.is_action_pressed("ui_cancel"):
 		if phone.visible: close_phone()
@@ -1629,7 +1638,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if (event.position.x>649 and event.position.y<190) or event.position.x>710: return
-		if stick_id == -1 and joystick.get_global_rect().has_point(event.position):
+		if stick_id == -1 and joystick.visible and joystick.get_global_rect().has_point(event.position):
 			stick_id = event.index
 			move_stick(event.position)
 		elif map_view.get_global_rect().has_point(event.position):
@@ -2341,6 +2350,9 @@ func toggle_car() -> void:
 				if traffic_car.position.distance_to(p)<1.65: safe=false
 			if safe and not blocked_at(Vector2(p.x,p.z)) and p.z>=-198 and p.z<=186:
 				driving = false
+				controls.reset()
+				motor.thump(1.52,-22)
+				gait_for(player).act("Sitting_Exit",.52)
 				drive.reset()
 				player.get_node("Resident").rotation.z=0
 				personal_car.get_node("Frame").rotation.z=0.
@@ -2368,14 +2380,17 @@ func toggle_car() -> void:
 	player.rotation.y = personal_car.rotation.y
 	yaw = player.rotation.y
 	drive.reset()
+	controls.reset()
 	driving = true
 	if destination==10: destination=1
 	guiding = false
 	steering = 0
 	walk_velocity = Vector3.ZERO
+	engine.pitch_scale=.57
+	engine.volume_db=-28.
 	engine.play()
 	player.hide()
-	notice.text = "Push up to accelerate, pull back to brake or reverse."
+	notice.text = "Hold Gas to drive. Hold Brake / R to reverse."
 
 func market_demand() -> float:
 	var seasonal := [0.85,1.0,1.35,0.95]

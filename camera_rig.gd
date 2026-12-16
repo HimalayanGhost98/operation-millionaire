@@ -20,6 +20,7 @@ func orbit(g,dt):
 	else: g.camera_pitch=clampf(g.camera_pitch+applied.y*3.6,1.22,12.)
 	free_time=maxf(0,free_time-dt)
 	if g.driving and free_time<=0:
+		g.head_pitch=lerpf(g.head_pitch,0.,1.-exp(-dt*5.2))
 		g.yaw=lerp_angle(g.yaw,g.player.rotation.y,1.-exp(-dt*5.2))
 
 func build_arms(g):
@@ -71,6 +72,7 @@ func frame(g,dt):
 	eye_lift=lerpf(eye_lift,m.height*.84-(.4 if m.crouch else 0.),w)
 	camera.cull_mask=0xfffff & ~(2 if g.first_person else 4)
 	if g.driving and g.first_person:
+		camera.rotation.z=0.
 		camera.position=player.position-player.basis.z*.37+Vector3.UP*1.23
 		camera.rotation=Vector3(g.head_pitch-.065,yaw,0)
 		camera.fov=g.life.state.fov+4
