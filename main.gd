@@ -15,6 +15,10 @@ var customer_wait := 0.0
 var shop_employee: Node3D
 var display_items: Array[Node3D] = []
 var customer_ready := false
+var employee_checkout_elapsed := 0.0
+# City boutiques 0–2 and local branches 3–4. Already-paid counter sales.
+var shop_day_units := [0,0,0,0,0]
+var shop_day_revenue := 0
 var last_revenue := 0
 var last_expenses := 0
 var last_sales := 0
@@ -858,6 +862,7 @@ func daily_action(id: int) -> void:
 	save_game()
 
 func reset_customers() -> void:
+	employee_checkout_elapsed=0.0
 	customer_ready=false
 	customer_stage=0
 	customer_wait=0
@@ -886,6 +891,66 @@ func serve_queue(dt: float) -> void:
 	else:
 		customer_stage+=1
 	animate_person(shop_customer,moving,2.1)
+
+func checkout_shop_index() -> int:
+	return 3+active_local if active_local>=0 else city
+
+func staffed_checkout() -> bool:
+	return bool(local_staff[active_local]) if active_local>=0 else staff
+
+func checkout_stock() -> int:
+	return int(local_stock[active_local]) if active_local>=0 else stock
+
+func daily_shop_target(index: int, demand: float) -> int:
+	if index>=3:
+		return maxi(0,int(5*demand)) if local_staff[index-3] else 0
+	if index!=city:
+		return (4+int(training[index])*2 if employees[index] else 0)+(roundi(5*demand) if promotion and campaign_city==index else 0)
+	var base := maxi(0,int((12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0))*demand)) if staff else maxi(0,int(2*demand))
+	return base+int(shop_levels[city])*2+(int(training[city])*2 if staff else 0)+(roundi(5*demand) if promotion and campaign_city==city else 0)
+
+func complete_checkout(by_employee: bool = false) -> bool:
+	if not interior or touring or not customer_ready or customer_stage!=1 or checkout_stock()<=0:
+		return false
+	if active_local>=0:
+		if not local_owned[active_local]: return false
+	elif not owned: return false
+	var index := checkout_shop_index()
+	if by_employee and (not staffed_checkout() or int(shop_day_units[index])>=daily_shop_target(index,market_demand())):
+		return false
+	# Claim the customer before updating money or inventory.
+	customer_ready=false
+	customer_stage=2
+	employee_checkout_elapsed=0.0
+	if not by_employee: counter_sales+=1
+	if active_local>=0:
+		local_stock[active_local]-=1
+		local_profit[active_local]+=price
+	else:
+		stock-=1
+		life.state.regulars=mini(9,life.state.regulars+1)
+	cash+=price
+	total_sales+=1
+	shop_day_units[index]+=1
+	shop_day_revenue+=price
+	sound.play(sound.receipt)
+	notice.text="+$%d • %s" % [price,"Employee sale" if by_employee else "Customer served"]
+	refresh()
+	save_game()
+	return true
+
+func update_employee_checkout(dt: float) -> void:
+	if not customer_ready or not staffed_checkout():
+		employee_checkout_elapsed=0.0
+		return
+	employee_checkout_elapsed+=dt
+	if employee_checkout_elapsed>=2.0:
+		if complete_checkout(true): return
+		# A customer can leave without buying; never charge for unavailable stock.
+		if employee_checkout_elapsed>=4.0:
+			customer_ready=false
+			customer_stage=2
+			employee_checkout_elapsed=0.0
 
 func boutique_door() -> Vector3:
 	return sites[1] + Vector3(4,0,0)
@@ -1128,6 +1193,7 @@ func _process(dt: float) -> void:
 			action.disabled=false
 			return
 		serve_queue(dt)
+		update_employee_checkout(dt)
 		premium_display.visible = active_local<0 and int(shop_levels[city])>=2
 		shop_employee.rotation.y = sin(clock*1.4)*0.25
 		animate_person(shop_employee,false)
@@ -1141,8 +1207,8 @@ func _process(dt: float) -> void:
 			display_items[j].visible = j<(int(local_stock[active_local]) if active_local>=0 else stock)
 		var at_exit := player.position.distance_to(Vector3(0,0,4.6)) < 1.4
 		var at_counter := player.position.distance_to(Vector3(4,0,1.8)) < 1.8
-		action.text = "Exit boutique" if at_exit else ("Go to checkout" if not at_counter else ("Serve customer" if customer_ready else "Customer browsing..."))
-		action.disabled = not at_exit and (not at_counter or not customer_ready)
+		action.text = "Exit boutique" if at_exit else ("Go to checkout" if not at_counter else (("Employee serving..." if staffed_checkout() else "Serve customer") if customer_ready else "Customer browsing..."))
+		action.disabled = not at_exit and (not at_counter or not customer_ready or staffed_checkout())
 		return
 	if driving:
 		action.text = "Brake" if absf(road_speed)>0.1 else "Parked"
@@ -1217,23 +1283,9 @@ func interact() -> void:
 			menu_action(5)
 			return
 		if player.position.distance_to(Vector3(4,0,1.8)) >= 1.8 or not customer_ready: return
-		if (int(local_stock[active_local]) if active_local>=0 else stock) > 0:
-			customer_stage=2
-			counter_sales+=1
-			customer_ready = false
-			if active_local>=0:
-				local_stock[active_local]-=1
-				local_profit[active_local]+=price
-			else:
-				stock -= 1
-				life.state.regulars=mini(9,life.state.regulars+1)
-			cash += price
-			total_sales += 1
-			sound.play(sound.receipt)
-			notice.text = "Customer served!"
-		else: notice.text = "Out of stock. Restock from menu."
-		refresh()
-		save_game()
+		if staffed_checkout(): return
+		if not complete_checkout():
+			notice.text="Out of stock. Restock from menu."
 		return
 	var venture_idx := nearby_venture()
 	if venture_idx>=0:
@@ -1302,22 +1354,21 @@ func end_day(show_message: bool = true) -> void:
 	day+=1
 	life.next_day()
 	var demand := market_demand()
-	var sales := mini(stock, maxi(0, int((12-int(price/5.0)-int(rival/20.0)+int(reputation/10.0))*demand)) if staff else maxi(0,int(2*demand))) if owned else 0
-	sales = mini(stock,sales+int(shop_levels[city])*2+(int(training[city])*2 if staff else 0)+(roundi(5*demand) if promotion and campaign_city==city else 0)) if owned else 0
+	var sales := mini(stock,maxi(0,daily_shop_target(city,demand)-int(shop_day_units[city]))) if owned else 0
 	stock-=sales
 	total_sales+=sales
 	rival = clampi(rival + randi_range(-3,4) - int(reputation/10.0),5,90)
 	savings += int(savings*0.0001)
 	var expenses := 20 + (45 if staff else 0) + (15 if owned else 0)
-	last_revenue = sales*price
+	last_revenue = sales*price+shop_day_revenue
 	last_expenses = expenses+int(ceil(debt*0.0005))
 	last_sales = sales
-	cash+=last_revenue-last_expenses
+	for units in shop_day_units: last_sales+=int(units)
+	cash+=sales*price-last_expenses
 	life.settle()
 	for i in range(3):
 		if i != city and branches[i]:
-			var remote_sales := mini(int(inventory[i]),4+int(training[i])*2 if employees[i] else 0)
-			if promotion and campaign_city==i: remote_sales=mini(int(inventory[i]),remote_sales+roundi(5*demand))
+			var remote_sales := mini(int(inventory[i]),maxi(0,daily_shop_target(i,demand)-int(shop_day_units[i])))
 			inventory[i] -= remote_sales
 			cash += remote_sales*price-15-(45 if employees[i] else 0)
 			total_sales += remote_sales
@@ -1326,7 +1377,7 @@ func end_day(show_message: bool = true) -> void:
 			last_expenses += 15+(45 if employees[i] else 0)
 	for i in range(2):
 		if local_owned[i]:
-			var local_sold := mini(int(local_stock[i]),maxi(0,int(5*demand)) if local_staff[i] else 0)
+			var local_sold := mini(int(local_stock[i]),maxi(0,daily_shop_target(i+3,demand)-int(shop_day_units[i+3])))
 			local_stock[i] -= local_sold
 			var net := local_sold*price-15-(45 if local_staff[i] else 0)
 			cash += net
@@ -1374,6 +1425,8 @@ func end_day(show_message: bool = true) -> void:
 	market_event = randi_range(1,3) if randf()<0.4 else 0
 	promotion=false
 	counter_sales=0
+	shop_day_units=[0,0,0,0,0]
+	shop_day_revenue=0
 	daily_paid=false
 	if show_message: notice.text="Sales $%d   Costs $%d   /   %s" % [last_revenue,last_expenses,NEWS[market_event]]
 	refresh()
@@ -1404,7 +1457,7 @@ func refresh() -> void:
 	update_mission()
 func save_game() -> void:
 	var f := FileAccess.open("user://empire.json",FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify({"journal":life.history,"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"daily_paid":daily_paid}))
+	if f: f.store_string(JSON.stringify({"journal":life.history,"living":life.state,"cash":cash,"day":day,"stock":stock,"owned":owned,"staff":staff,"price":price,"debt":debt,"savings":savings,"city":city,"branches":branches,"inventory":inventory,"employees":employees,"total_sales":total_sales,"rival":rival,"reputation":reputation,"kiosk_owned":kiosk_owned,"kiosk_stock":kiosk_stock,"kiosk_sales":kiosk_sales,"shifts":shifts,"claimed":claimed,"shop_levels":shop_levels,"shop_themes":shop_themes,"car_owned":car_owned,"vehicle_id":vehicle_id,"condition":condition,"parking":[personal_car.position.x,personal_car.position.z,personal_car.rotation.y],"last_revenue":last_revenue,"last_expenses":last_expenses,"last_sales":last_sales,"local_owned":local_owned,"local_stock":local_stock,"local_staff":local_staff,"local_profit":local_profit,"ventures":ventures,"venture_stock":venture_stock,"venture_staff":venture_staff,"venture_profit":venture_profit,"venture_manual":venture_manual,"venture_rentals":venture_rentals,"graphics_mode":graphics_mode,"economy_reserve":economy_reserve,"auto_order":auto_order,"rentals":rentals,"seen_goal":seen_goal,"training":training,"orders":orders,"market_event":market_event,"promotion":promotion,"campaign_city":campaign_city,"counter_sales":counter_sales,"shop_day_units":shop_day_units,"shop_day_revenue":shop_day_revenue,"daily_paid":daily_paid}))
 func load_game() -> void:
 	if not FileAccess.file_exists("user://empire.json"): return
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://empire.json"))
@@ -1466,6 +1519,12 @@ func load_game() -> void:
 		orders=venture_values(data.get("orders",[]),0)
 		market_event=clampi(int(data.get("market_event",0)),0,3)
 		counter_sales=maxi(0,int(data.get("counter_sales",0)))
+		shop_day_units=[0,0,0,0,0]
+		var saved_units: Variant = data.get("shop_day_units",[])
+		if saved_units is Array and saved_units.size()==5:
+			for i in range(5):
+				shop_day_units[i]=maxi(0,int(saved_units[i]))
+		shop_day_revenue=maxi(0,int(data.get("shop_day_revenue",0)))
 		daily_paid=bool(data.get("daily_paid",false))
 		promotion=bool(data.get("promotion",false))
 		campaign_city=clampi(int(data.get("campaign_city",0)),0,2)
