@@ -16,6 +16,11 @@ var shop_employee: Node3D
 var display_items: Array[Node3D] = []
 var customer_ready := false
 var employee_checkout_elapsed := 0.0
+var waiting_customer: Node3D
+var checkout_parcel: Node3D
+var waiting_stage := 0
+var waiting_pause := 0.0
+var browsing_pause := 0.0
 # City boutiques 0–2 and local branches 3–4. Already-paid counter sales.
 var shop_day_units := [0,0,0,0,0]
 var shop_day_revenue := 0
@@ -350,7 +355,7 @@ func animate_person(n: Node3D, moving: bool, speed: float = 0.0) -> void:
 	var animator := n.get_node("Resident/AnimationPlayer") as AnimationPlayer
 	var clip := "Walk" if moving else "Idle"
 	if moving and speed>2.45: clip="Jog_Fwd"
-	if n==shop_employee and not moving: clip="Idle_Talking"
+	if n==shop_employee and not moving and customer_ready: clip="Idle_Talking"
 	if animator.current_animation != clip:
 		animator.play(clip,0.16)
 		animator.speed_scale = 1.0
@@ -861,36 +866,103 @@ func daily_action(id: int) -> void:
 	refresh()
 	save_game()
 
+func reset_waiting_customer() -> void:
+	waiting_stage=0
+	waiting_pause=0.0
+	waiting_customer.position=Vector3(-0.8,0,5.1)
+	waiting_customer.hide()
+
 func reset_customers() -> void:
 	employee_checkout_elapsed=0.0
 	customer_ready=false
 	customer_stage=0
 	customer_wait=0
+	browsing_pause=0
 	shop_customer.position=Vector3(0,0,5.1)
 	shop_customer.show()
+	reset_waiting_customer()
+	checkout_parcel.hide()
+
+func walk_shopper(n: Node3D,target: Vector3,dt: float) -> bool:
+	var delta := target-n.position
+	if delta.length()<=0.12:
+		n.position=target
+		animate_person(n,false)
+		return true
+	n.position=n.position.move_toward(target,dt*2.1)
+	n.rotation.y=lerp_angle(n.rotation.y,atan2(-delta.x,-delta.z),minf(1,dt*12))
+	animate_person(n,true,2.1)
+	return false
+
+func update_waiting_customer(dt: float) -> void:
+	# A second shopper browses a separate rack, then waits behind the active sale.
+	if not waiting_customer.visible:
+		if customer_stage!=1 or checkout_stock()<2: return
+		waiting_customer.show()
+		waiting_stage=0
+	var stops := [Vector3(-0.8,0,0.4),Vector3(-3.7,0,0.4),Vector3(-3.7,0,-0.65),Vector3(-3.7,0,0.4),Vector3(1.9,0,1.4)]
+	if waiting_stage>=stops.size():
+		waiting_customer.rotation.y=lerp_angle(waiting_customer.rotation.y,-PI*.5,minf(1,dt*8))
+		animate_person(waiting_customer,false)
+		return
+	var target: Vector3=stops[waiting_stage]
+	if not walk_shopper(waiting_customer,target,dt): return
+	if waiting_stage==2:
+		waiting_customer.rotation.y=0.0
+		waiting_pause+=dt
+		if waiting_pause<1.4: return
+	waiting_stage+=1
 
 func serve_queue(dt: float) -> void:
-	# Keep the aisle west of the checkout clear on entry and departure.
-	var stops := [Vector3(0,0,0.4),Vector3(4.6,0,1.35),Vector3(0,0,0.4),Vector3(0,0,5.1)]
-	customer_wait = maxf(0.0,customer_wait-dt)
+	# Preserve stage 1 as the single billable checkout and 2/3 as departure.
+	# Stages 4–6 are an explicit rack visit before approaching the register.
+	update_waiting_customer(dt)
+	customer_wait=maxf(0.0,customer_wait-dt)
 	if customer_wait>0: return
 	shop_customer.show()
-	var target: Vector3 = stops[customer_stage]
-	var delta := target-shop_customer.position
-	var moving := delta.length()>0.12
-	if moving:
-		shop_customer.position = shop_customer.position.move_toward(target,dt*2.1)
-		shop_customer.rotation.y = lerp_angle(shop_customer.rotation.y,atan2(-delta.x,-delta.z),minf(1,dt*12))
-	elif customer_stage==1:
-		customer_ready=true
-		shop_customer.rotation.y=PI
-	elif customer_stage==3:
-		customer_stage=0
-		shop_customer.hide()
-		customer_wait=0.65
-	else:
-		customer_stage+=1
-	animate_person(shop_customer,moving,2.1)
+	var stops := [Vector3(0,0,0.4),Vector3(4.6,0,1.35),Vector3(0,0,0.4),Vector3(0,0,5.1),Vector3(0,0,-0.65),Vector3(0,0,-0.65),Vector3(0,0,0.4)]
+	var target: Vector3=stops[customer_stage]
+	if not walk_shopper(shop_customer,target,dt): return
+	match customer_stage:
+		0: customer_stage=4
+		4:
+			customer_stage=5
+			browsing_pause=0.0
+		5:
+			shop_customer.rotation.y=0.0
+			browsing_pause+=dt
+			if browsing_pause>=1.4: customer_stage=6
+		6: customer_stage=1
+		1:
+			customer_ready=true
+			shop_customer.rotation.y=PI
+		2: customer_stage=3
+		3:
+			# Promote the actual waiting shopper rather than charging two NPCs.
+			if waiting_customer.visible and waiting_stage>=5:
+				var departed := shop_customer
+				shop_customer=waiting_customer
+				waiting_customer=departed
+				reset_waiting_customer()
+				customer_stage=1
+			else:
+				customer_stage=0
+				shop_customer.hide()
+				customer_wait=0.65
+
+func update_shop_employee(dt: float) -> void:
+	shop_employee.visible=staffed_checkout()
+	checkout_parcel.visible=customer_ready and checkout_stock()>0
+	if not shop_employee.visible: return
+	var target := Vector3(4,0,4.1)
+	if not customer_ready:
+		# Check supplies behind the register without walking through the counter.
+		target.x=3.0 if fposmod(clock,8.0)<4.0 else 4.0
+	if walk_shopper(shop_employee,target,dt):
+		shop_employee.rotation.y=lerp_angle(shop_employee.rotation.y,0.0,minf(1,dt*8))
+	# Only start the employee checkout timer once the employee reaches the register.
+	if not customer_ready or shop_employee.position.distance_to(Vector3(4,0,4.1))<=0.15:
+		update_employee_checkout(dt)
 
 func checkout_shop_index() -> int:
 	return 3+active_local if active_local>=0 else city
@@ -1187,17 +1259,16 @@ func _process(dt: float) -> void:
 			return
 		if touring:
 			shop_customer.hide()
+			waiting_customer.hide()
+			checkout_parcel.hide()
 			shop_employee.hide()
 			for item in display_items: item.show()
 			action.text="Exit preview"
 			action.disabled=false
 			return
 		serve_queue(dt)
-		update_employee_checkout(dt)
+		update_shop_employee(dt)
 		premium_display.visible = active_local<0 and int(shop_levels[city])>=2
-		shop_employee.rotation.y = sin(clock*1.4)*0.25
-		animate_person(shop_employee,false)
-		shop_employee.visible = local_staff[active_local] if active_local>=0 else staff
 		upgrade_display.visible = active_local<0 and int(shop_levels[city])>0
 		var theme_color: Color = [Color("648e88"),Color("b78c71"),Color("34465d")][int(shop_themes[city])]
 		if active_local>=0: theme_color = Color("b78c71") if active_local==0 else Color("34465d")
@@ -2311,6 +2382,14 @@ func build_shop_details() -> void:
 	person(shop_employee,true)
 	shop_employee.position = Vector3(4,0,4.1)
 	shop_employee.hide()
+	waiting_customer=Node3D.new()
+	room.add_child(waiting_customer)
+	person(waiting_customer,true)
+	reset_waiting_customer()
+	checkout_parcel=Node3D.new()
+	room.add_child(checkout_parcel)
+	cube(Vector3(3.55,1.29,2.8),Vector3(.42,.12,.32),Color("648e88"),checkout_parcel)
+	checkout_parcel.hide()
 	upgrade_display = Node3D.new()
 	room.add_child(upgrade_display)
 	cube(Vector3(-5.9,0.65,1),Vector3(0.65,1.3,2),Color("91694d"),upgrade_display)
