@@ -137,6 +137,20 @@ func run() -> void:
 	game.player.position = Vector3(3.5,0,1.65)
 	var start_stock = game.stock
 	var start_cash = game.cash
+	# Observe browsing before checkout, then let a second shopper join the queue.
+	game.reset_customers()
+	var visited_rack := false
+	for tick in 220:
+		game.serve_queue(0.08)
+		if game.customer_stage==5: visited_rack=true
+		if game.customer_ready: break
+	check(visited_rack and game.customer_ready,"Shopper browses before checkout")
+	for tick in 220:
+		game.serve_queue(0.08)
+		if game.waiting_stage>=5: break
+	check(game.waiting_customer.visible and game.waiting_stage>=5,"Second shopper joins queue")
+	check(game.stock==start_stock and game.cash==start_cash,"Browsing and queue do not charge")
+	game.reset_customers()
 	for sale in 3:
 		for tick in 220:
 			game._process(0.08)
