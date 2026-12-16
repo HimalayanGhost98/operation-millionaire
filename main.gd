@@ -190,6 +190,8 @@ var shore := preload("res://shore.gd").new()
 var life := preload("res://living.gd").new()
 
 func _ready() -> void:
+	# Keep the legacy project name for existing user:// saves.
+	get_window().title = "Operation Millionaire · V12.0"
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_SKY
@@ -639,7 +641,8 @@ func show_phone(page: String = "Home") -> void:
 		caption(screen,Rect2(24,14,280,40),page+"   /   "+life.ROLES[life.role_of(life.speaker)],21,MINT)
 		key(screen,Rect2(318,14,108,42),"Bye",close_phone)
 	else:
-		caption(screen,Rect2(25,14,390,40),"Millionaire   /   "+page,21,MINT)
+		var page_title:="Atlantic Motors" if page.begins_with("Model") else page
+		caption(screen,Rect2(25,14,390,40),"Millionaire   /   "+page_title,21,MINT)
 		key(screen,Rect2(457,14,122,42),"Resume" if page in ["Home","Trial"] else "Back",close_phone if page in ["Home","Trial"] else open_menu)
 	var description := "%s   /   Day %d     •     Cash $%d     •     Net worth $%d" % [city_names[city],day,cash,net_worth()]
 	var items := {}

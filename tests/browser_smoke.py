@@ -10,6 +10,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("url")
 parser.add_argument("output", type=Path)
 parser.add_argument("--market", action="store_true")
+parser.add_argument("--trial", action="store_true")
 parser.add_argument("--drive", action="store_true")
 parser.add_argument("--benchmark-only", action="store_true")
 args = parser.parse_args()
@@ -49,6 +50,7 @@ with sync_playwright() as playwright:
         frames(3)
 
     shot("street")
+    assert "V12.0" in page.title(), page.title()
     print("Time through first capture", monotonic()-started, "24-frame rAF rate", frames(24), flush=True)
     if args.benchmark_only:
         pass
@@ -73,6 +75,21 @@ with sync_playwright() as playwright:
         tap(320,198)
         shot("lunch")
         print("RAF",frames(24))
+    elif args.trial:
+        tap(831,410)
+        tap(320,260)
+        shot("sport")
+        tap(323,261)
+        shot("trial")
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[{"x":706,"y":328}]})
+        frames(10)
+        shot('accelerate')
+        cdp.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
+        tap(831,239)
+        shot("returned")
+        tap(695,410)
+        shot("jump")
     elif args.drive:
         tap(829, 409)
         shot("garage")
