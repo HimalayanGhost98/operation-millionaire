@@ -532,7 +532,7 @@ func make_ui() -> void:
 	goal_label.add_theme_stylebox_override("normal",tile(INK,10))
 	balance_delta = caption(root,Rect2(42,145,240,34),"",22)
 	balance_delta.add_theme_constant_override("outline_size",5)
-	location_label = caption(root,Rect2(30,313,175,26),"V11.2.0   /   "+str(city_names[city]).to_upper(),12,Color.WHITE)
+	location_label = caption(root,Rect2(30,313,175,26),"V12.0   /   "+str(city_names[city]).to_upper(),12,Color.WHITE)
 	location_label.add_theme_constant_override("outline_size",4)
 	notice = caption(root,Rect2(236,464,468,48),"",15)
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -585,6 +585,8 @@ func make_ui() -> void:
 	phone.hide()
 
 var touring:=false
+var entering:=0.
+var sat_down:=false
 func tour_shop() -> void:
 	if owned or interior or driving or nearest()!=1: return
 	touring=true
@@ -592,13 +594,24 @@ func tour_shop() -> void:
 	notice.text="Preview • Walk around, then exit to purchase."
 
 func car_key() -> void:
+	if shore.riding:
+		shore.stop()
+		return
 	if shore.stage!=shore.READY:
 		shore.reset_cast()
 		return
 	if interior:
 		menu_action(5)
 		return
-	if car_owned: toggle_car()
+	if car_owned and not driving and player.position.distance_to(personal_car.position)<=4.:
+		if entering>0: return
+		guiding=false
+		shore.stop()
+		shore.seated=false
+		controls.reset()
+		entering=.54
+		gait_for(player).act("Sitting_Enter",.54)
+	elif car_owned: toggle_car()
 	else: show_phone("Garage")
 
 func close_phone() -> void:
@@ -610,6 +623,7 @@ func close_phone() -> void:
 
 func show_phone(page: String = "Home") -> void:
 	if not garage.trial.is_empty(): page="Trial"
+	entering=0.
 	life.close_portrait()
 	guiding = false
 	controls.reset()
@@ -675,7 +689,7 @@ func show_phone(page: String = "Home") -> void:
 		"Controls":
 			description=controls.menu(items)
 		"Settings":
-			description = "V11.2.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
+			description = "V12.0     /     "+["Performance","Balanced","High"][graphics_mode]+"     /     Pinch the map to zoom"
 			items={"Graphics preset":24,"Night preview":16,"Camera":34,"Zoom map in":35,"Zoom map out":36,"Export save":17,"Import save":18,"Backup":26,"Audio":"Audio","Controls":"Controls"}
 		_:
 			description=garage.page(page,items)
@@ -938,6 +952,15 @@ func _process(dt: float) -> void:
 		garage.left-=dt
 		if garage.left<=0.: garage.finish_trial()
 	frame_delta=minf(.2,dt)
+	if entering>0:
+		entering=maxf(0.,entering-frame_delta)
+		if direction.length()>.1 or interior: entering=0.
+		elif entering<=0.: toggle_car()
+		else:
+			player.rotation.y=lerp_angle(player.rotation.y,personal_car.rotation.y,minf(1,dt*9.))
+			var shift:=player.position.direction_to(personal_car.position)
+			if player.position.distance_to(personal_car.position)>1.:
+				move_player_step(player.position+shift*frame_delta*2.5)
 	clock += dt
 	shore.tick(dt)
 	beach.tick(dt)
@@ -994,20 +1017,26 @@ func _process(dt: float) -> void:
 	sound.mix_world(self,dt,night)
 	if not driving and not shore.riding and motion.height==0 and distance_walked>0.002:
 		step_timer += distance_walked
-		if step_timer>=0.65:
+		if step_timer>=lerpf(.58,1.18,smoothstep(1.6,5.6,motion.speed)):
 			step_timer = 0.0
 			sound.step(self)
 			beach.print_step()
 	var speed:=motion.speed
+	if sat_down and not shore.seated and not driving: gait_for(player).act("Sitting_Exit",.51)
+	if shore.seated and not sat_down: gait_for(player).act("Sitting_Enter",.61)
+	sat_down=shore.seated
 	if shore.seated:
-		gait_for(player).special("Sitting_Idle")
+		var seated_gait=gait_for(player)
+		seated_gait.action_left-=dt
+		if seated_gait.action_left<=0.: seated_gait.special("Sitting_Idle")
 		player.get_node("Resident").position.y=.08
 	elif shore.riding or (driving and vehicle_id==Vehicle.BIKE):
 		gait_for(player).special("Driving")
+		if shore.riding: shore.pedal(distance_walked)
 		player.get_node("Resident").position.y=0.36
 	else:
 		player.get_node("Resident").position.y=0.08+motion.height+motion.ground_offset
-		if not driving: animate_person(player,speed > 0.12,speed)
+		if not driving and entering<=0: animate_person(player,speed > 0.12,speed)
 	if driving:
 		drive.display(self,travel,frame_delta,night)
 		condition = maxf(0.0,condition-distance_walked*0.007)
@@ -1195,9 +1224,10 @@ func site_action(site:int) -> void:
 		2:
 			var cost := wholesale_cost()
 			if owned and cash>=cost:
+				var freight:=car_owned and vehicle_id in [3,4] and personal_car.position.distance_to(destinations[2])<5. and city==0
 				cash-=cost
-				stock+=10
-				notice.text="Purchased 10 items for $%d." % cost
+				stock+=12 if freight else 10
+				notice.text=("Loaded 12 items • Cargo pickup $%d" if freight else "Purchased 10 items for $%d.")%cost
 			else: notice.text="Need a boutique and $150."
 		3:
 			end_day()
@@ -1314,7 +1344,7 @@ func refresh() -> void:
 	for i in range(local_signs.size()):
 		local_signs[i].text = "YOUR BRANCH" if local_owned[i] else "FOR SALE $%d" % (2000+i*500)
 		local_signs[i].modulate = Color("58d68d") if local_owned[i] else Color("f0a05a")
-	location_label.text = "V11.2.0   /   "+str(city_names[city]).to_upper()
+	location_label.text = "V12.0   /   "+str(city_names[city]).to_upper()
 	hud.text = "$%d" % cash
 	summary.text = "DAY  %d" % day
 	status_line.text = "Bank $%d    Debt $%d    Stock %d" % [savings,debt,stock]
@@ -2115,6 +2145,7 @@ func import_save_dialog() -> void:
 			f.store_string(JSON.stringify(data))
 			f.close()
 			load_game()
+			controls.layout()
 			life.dress()
 			sound.apply(life.state)
 			for i in life.pins.size(): life.pins[i].visible=not life.state.cards & (1<<i)
@@ -2303,7 +2334,9 @@ var garage:=preload("res://garage.gd").new()
 var drive:=preload("res://driveline.gd").new()
 
 func build_personal_car() -> void:
-	if is_instance_valid(personal_car): personal_car.queue_free()
+	if is_instance_valid(personal_car):
+		personal_car.hide()
+		personal_car.queue_free()
 	personal_car = vehicles.build(vehicle_id)
 	add_child(personal_car)
 	garage.custom()
@@ -2360,6 +2393,8 @@ func toggle_car() -> void:
 	player.position = personal_car.position
 	player.rotation.y = personal_car.rotation.y
 	yaw = player.rotation.y
+	shore.stop()
+	shore.seated=false
 	drive.reset()
 	controls.reset()
 	driving = true
@@ -2949,13 +2984,29 @@ func build_venture_sites() -> void:
 				rim.ring_segments=6
 				for offset in [-0.5,0.5]:
 					var wheel := MeshInstance3D.new()
+					wheel.name="Front" if offset>0 else "Back"
 					wheel.mesh=rim
 					wheel.position=Vector3(0,0.35,offset)
 					wheel.rotation.z=PI/2
 					wheel.material_override=materials[Color("424b52")]
 					bike.add_child(wheel)
+					var spokes:=MultiMesh.new()
+					spokes.transform_format=MultiMesh.TRANSFORM_3D
+					var rod:=BoxMesh.new()
+					rod.size=Vector3(.592,.011,.01)
+					spokes.mesh=rod
+					spokes.instance_count=7
+					for k in 7: spokes.set_instance_transform(k,Transform3D(Basis(Vector3.UP,k*PI/7.),Vector3.ZERO))
+					var hub:=MultiMeshInstance3D.new()
+					wheel.add_child(hub)
+					hub.multimesh=spokes
+					hub.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					hub.visibility_range_end=15
+					hub.material_override=materials[Color("b9b7ae")]
 					var fork := cube(Vector3(0,0.58,offset*0.8),Vector3(0.055,0.54,0.055),colors[j],bike)
 					fork.rotation.x=-offset*0.78
+				cube(Vector3(0,.6,-.2),Vector3(.049,.55,.048),colors[j],bike).rotation.x=-.22
+				cube(Vector3(0,.56,.1),Vector3(.044,.585,.044),colors[j],bike).rotation.x=.98
 				cube(Vector3(0,0.43,0),Vector3(0.055,0.06,0.95),colors[j],bike)
 				cube(Vector3(0,0.73,0),Vector3(0.055,0.06,0.71),colors[j],bike)
 				cube(Vector3(0,0.88,-0.27),Vector3(0.16,0.075,0.24),Color("34465d"),bike)
@@ -2965,7 +3016,7 @@ func build_venture_sites() -> void:
 			world.add_child(van)
 			van.position=p+Vector3(0,0,0.42)
 			van.rotation.y=PI
-			van.scale=Vector3(1.82,1.85,1.88)
+			van.scale=Vector3(1.37,1.35,1.23)
 			cube(p+Vector3(0,2.17,-0.54),Vector3(2.56,1.55,3.43),Color("e3a447"))
 			cube(p+Vector3(-1.32,1.86,-0.5),Vector3(0.08,0.92,2.44),Color("213849"))
 			cube(p+Vector3(-1.57,1.4,-0.5),Vector3(0.58,0.1,2.5),Color("9d8264"))

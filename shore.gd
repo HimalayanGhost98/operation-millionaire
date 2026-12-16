@@ -269,3 +269,7 @@ func sell():
 	g.life.state.cooler=0
 	g.refresh()
 	g.save_game()
+
+func pedal(distance:float):
+	for wheel in [cycle.get_node("Front"),cycle.get_node("Back")]:
+		wheel.rotate_y(distance/.35)

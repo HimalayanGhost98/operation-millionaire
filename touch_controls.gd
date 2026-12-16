@@ -64,9 +64,10 @@ func sample(v:Vector2)->Vector2:
 
 func update():
 	var drive:bool=g.driving
-	g.notice.position.x=260. if drive else 236.
-	g.notice.size.x=326. if drive else 468.
-	g.notice.position.y=399. if drive else 464.
+	var inset:=maxf(214.,g.joystick.position.x+size*160+10)
+	g.notice.position.x=maxf(260.,inset) if drive else inset
+	g.notice.size.x=590.-g.notice.position.x
+	g.notice.position.y=399. if drive else 451.
 	g.action.visible=not drive
 	g.car_button.position=Vector2(766,221) if drive else Vector2(766,390)
 	g.joystick.visible=not drive or g.life.state.buttons==0

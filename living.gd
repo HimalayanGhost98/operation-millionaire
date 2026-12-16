@@ -40,6 +40,7 @@ func restore(data):
 				state[k]=clampi(int(data[k]),0,131071 if k=="contacts" else (10000000 if k in ["win","paid","value","rental","pass_day","caught","cooler","bait"] else 100))
 
 	for k in ["stick","reach","gain","shoulder"]: state[k]=clampi(state[k],0,2)
+	for k in ["run","buttons","buzz"]: state[k]=clampi(state[k],0,1)
 	state.sensitivity=clampi(state.sensitivity,0,4)
 	state.fov=clampi(state.fov,60,92)
 

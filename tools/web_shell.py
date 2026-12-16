@@ -26,6 +26,6 @@ color:white; overflow:hidden; text-align:center;padding:env(safe-area-inset-top)
 </style>
 """
 html = html.replace('</head>', style + '</head>')
-html = html.replace('<div id="status">','<div id="landscape">Rotate your phone for landscape play</div><div id="status"><div id="coast">VIRGINIA BEACH &nbsp; / &nbsp; V11.2.0</div>')
-html = html.replace('<title>Operation Millionaire V4.4</title>', '<title>Operation Millionaire · V11.2.0</title>')
+html = html.replace('<div id="status">','<div id="landscape">Rotate your phone for landscape play</div><div id="status"><div id="coast">VIRGINIA BEACH &nbsp; / &nbsp; V12.0</div>')
+html = html.replace('<title>Operation Millionaire V4.4</title>', '<title>Operation Millionaire · V12.0</title>')
 page.write_text(html)

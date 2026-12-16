@@ -419,6 +419,8 @@ func run() -> void:
 	game.player.position=game.shore.seats[0]
 	game.context_action()
 	game._process(.1)
+	check(game.shore.seated and gait.current_animation=="Sitting_Enter","Bench approach")
+	for i in 7: game._process(.1)
 	check(game.shore.seated and gait.current_animation=="Sitting_Idle","Bench")
 	game.context_action()
 	game.player.position=Vector3(19.78,0,18)
@@ -543,6 +545,92 @@ func run() -> void:
 	garage.market(false,true)
 	garage.service("Paint")
 	check(game.personal_car.get_node("Frame/Fairing").material_override.albedo_color==Color("086c76"),"Motorcycle customization")
+	# Exercise the same pad ownership and movement path used by the web game.
+	game.controls.reset()
+	game.player.position=Vector3(-3.8,0,4)
+	game.yaw=0.
+	game.view.drag=Vector2.ZERO
+	game.player.rotation.y=0
+	game.walk_velocity=Vector3.ZERO
+	game.guiding=false
+	game.first_person=false
+	game.life.stamina=100.
+	game._process(.04)
+	var pads=game.controls.pads
+	check(not game.notice.get_global_rect().intersects(pads.Crouch.get_global_rect()),"Clear movement notices")
+	check(game.controls.handle(4,pads.Sprint.get_global_rect().get_center(),true),"Sprint touch")
+	game.controls.handle(4,Vector2.ZERO,false)
+	game.direction=Vector2.UP
+	for i in 12: game._process(.04)
+	check(game.motion.speed>5.3 and tree.pace>5.2 and game.life.stamina<100.,"Sprint stride and stamina")
+	game.controls.handle(4,pads.Jump.get_global_rect().get_center(),true)
+	game.controls.handle(4,Vector2.ZERO,false)
+	game._process(.2)
+	check(game.motion.height>.45 and gait.current_animation=="Jump","Jump motion and clip")
+	var rise=game.motion.lift
+	game.motion.jump(game)
+	check(game.motion.lift==rise,"Cannot jump twice in the air")
+	for i in 11: game._process(.05)
+	check(game.motion.height==0 and gait.current_animation=="Jump_Land","Landing")
+	game.direction=Vector2.ZERO
+	game.controls.handle(4,pads.Crouch.get_global_rect().get_center(),true)
+	game.controls.handle(4,Vector2.ZERO,false)
+	for i in 10: game._process(.04)
+	check(game.motion.crouch and not game.motion.sprint and tree.duck>.99,"Low posture blend")
+	game.motion.crouch=false
+	game.first_person=true
+	game.direction=Vector2.DOWN*.5
+	for i in 10: game._process(.04)
+	check(game.motion.backwards and tree.cadence<0 and tree.active,"Directional reverse walk")
+	check(game.view.arms.mesh.get_surface_count()==1 and game.camera.cull_mask&4,"First person arms")
+	game.direction=Vector2.RIGHT*.5
+	for i in 12: game._process(.04)
+	check(game.motion.lateral>.91 and absf(game.player.rotation.y)<.1,"Side step holds facing")
+	game.controls.reset()
+	game.first_person=false
+	game.player.position=game.personal_car.position
+	game.walk_velocity=Vector3.ZERO
+	game.car_key()
+	check(not game.driving and game.entering>0 and gait.current_animation=="Sitting_Enter","Entry transition")
+	for i in 16: game._process(.04)
+	check(game.driving and pads.Gas.visible and not pads.Jump.visible,"Driving context")
+	game.controls.handle(5,pads.Gas.get_global_rect().get_center(),true)
+	var fuel_start=game.drive.fuel
+	for i in 15: game._process(.04)
+	check(game.drive.fuel<fuel_start and game.road_speed>1. and game.drive.rpm>1200.,"Touch gas, engine and fuel")
+	game.first_person=true
+	game._process(.04)
+	check(game.cabin.visible and game.cabin.bike.visible,"Handlebars")
+	game.controls.handle(6,pads.Rear.get_global_rect().get_center(),true)
+	game._process(.04)
+	check(not game.cabin.visible and game.view.reverse and game.controls.fingers.size()==2,"Hold gas and look back")
+	game.controls.handle(6,Vector2.ZERO,false)
+	game.controls.handle(5,Vector2.ZERO,false)
+	game.controls.handle(7,pads["E-brake"].get_global_rect().get_center(),true)
+	for i in 18: game._process(.04)
+	check(game.drive.handbrake and is_zero_approx(game.road_speed) and not game.view.reverse,"Handbrake stops without reversing")
+	game._notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not game.drive.handbrake and game.controls.fingers.is_empty(),"No stuck touches on focus loss")
+	game.controls.handle(7,pads.Lights.get_global_rect().get_center(),true)
+	game._process(.04)
+	check(game.drive.headlights and game.cabin.lamp.visible,"Headlights on")
+	game.toggle_car()
+	game.first_person=false
+	game.player.position=Vector3(21,0,24)
+	game.personal_car.position=Vector3(-14,0,10)
+	var avenue=game.avenue
+	avenue.time=13.
+	check(avenue.state(0)==1,"Amber before red")
+	for car in game.cars: car.position.z=95.
+	game.cars[0].position=Vector3(-1.01,0,-4.06)
+	avenue.time=15.
+	avenue.speeds[0]=1.
+	avenue.tick(.1,false)
+	check(avenue.state(0)==2 and game.cars[0].position.z<=-4.05,"Traffic respects red light")
+	avenue.time=0.
+	avenue.tick(.1,true)
+	check(avenue.state(0)==0 and game.cars[0].position.z>-4.05,"Traffic resumes on green")
+	check(not avenue.in_service(1) and not game.cars[1].visible,"Nighttime traffic reduction")
 	print("Checks: ",checks," batched instances: ",panes," batches: ",batches," failures: ",failures)
 	for audio in [game.sound.effects,game.sound.splash,game.sound.wind,game.sound.gull,game.sound.room]: audio.stop()
 	game.foot_audio.stop()
